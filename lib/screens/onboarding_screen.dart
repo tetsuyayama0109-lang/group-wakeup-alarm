@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/models.dart';
 import '../theme.dart';
+import '../widgets/time_wheel.dart';
 import '../widgets/common.dart';
 
 /// はじめての人：名前と起きる時刻を決めて、グループを作るか招待コードで入る。
@@ -89,8 +90,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.accent),
                 ),
                 onTap: () async {
-                  final t = await showTimePicker(context: context, initialTime: _wake);
-                  if (t != null) setState(() => _wake = t);
+                  final t = await showWakeTimePicker(context, _minute);
+                  if (t != null) setState(() => _wake = TimeOfDay(hour: t ~/ 60, minute: t % 60));
                 },
               ),
             ),

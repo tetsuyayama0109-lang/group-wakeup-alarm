@@ -136,12 +136,14 @@ class WorldScreen extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 16),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(44, 52)),
-            onPressed: () => showToast(context, '録音して送る機能はこれから作ります'),
-            child: Text('世界の${state.worldHour}時台のみんなに声を届ける'),
-          ),
+          if (state.worldIsSample) ...[
+            const SizedBox(height: 16),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(44, 52)),
+              onPressed: () => showToast(context, '録音して送る機能はこれから作ります'),
+              child: Text('世界の${state.worldHour}時台のみんなに声を届ける'),
+            ),
+          ],
         ],
       ),
     );
