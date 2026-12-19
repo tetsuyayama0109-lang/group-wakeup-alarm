@@ -6,6 +6,8 @@ name: Web版を公開
 on:
   push:
     branches: [main]
+  # プルリクエストでは、本番とは別の「お試しURL」に公開して確認できるようにする
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -25,10 +27,29 @@ jobs:
       - name: 鍵がまだ登録されていなければ、公開はしない
         if: env.HAS_KEY != 'true'
         run: echo "FIREBASE_SERVICE_ACCOUNT が未登録なので、ビルドとテストだけ行いました"
-      - uses: FirebaseExtended/action-hosting-deploy@v0
-        if: env.HAS_KEY == 'true'
+      # セキュリティルールも、リポジトリの firestore.rules を自動で反映する
+      - name: Firestoreのルールを反映
+        if: env.HAS_KEY == 'true' && github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@14 deploy --only firestore:rules --project group-wakeup --non-interactive
+          rm -f "$RUNNER_TEMP/sa.json"
+      - name: 本番に公開
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        if: env.HAS_KEY == 'true' && github.event_name != 'pull_request'
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           projectId: group-wakeup
           channelId: live
+      - name: お試しURLに公開（プルリクエスト）
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        if: env.HAS_KEY == 'true' && github.event_name == 'pull_request'
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: group-wakeup
+          expires: 7d

@@ -43,6 +43,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
             '録りためた声を、グループの目覚まし音にしたり、特定の人に送ったりできます。個人あての声がない朝は、グループの音が鳴ります。',
             style: TextStyle(color: AppColors.muted, fontSize: 13, height: 1.6),
           ),
+          if (state.clips.isEmpty) ...[
+            const SizedBox(height: 40),
+            const Icon(Icons.library_music_outlined, size: 48, color: AppColors.muted),
+            const SizedBox(height: 12),
+            const Text(
+              'まだ録音がありません。\n右下の「新しく録音」から、最初の声を録ってみましょう。\n録音がないあいだは、アラームで電子音が鳴ります。',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.muted, fontSize: 14, height: 1.7),
+            ),
+          ],
           for (final c in state.clips) ...[
             const SizedBox(height: 10),
             AppCard(

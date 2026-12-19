@@ -79,7 +79,17 @@ class _RecordScreenState extends State<RecordScreen> {
                           ],
                         ),
                 ),
-              ] else
+              ] else if (state.clips.isEmpty)
+                const Expanded(
+                  child: Center(
+                    child: Text(
+                      'ライブラリにはまだ録音がありません。\n「新しく録音」で声を録ってください。',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AppColors.muted, fontSize: 14, height: 1.7),
+                    ),
+                  ),
+                )
+              else
                 Expanded(
                   child: ListView.separated(
                     itemCount: state.clips.length,

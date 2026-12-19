@@ -120,3 +120,16 @@ test('声はグループの録音をメンバーに送れる。目覚まし音�
   await assertSucceeds(setDoc(doc(db('bob'), 'groups/g1/clips/c2'), clip('bob')));
   await assertFails(updateDoc(doc(db('eve'), 'groups', 'g1'), { groupClipId: 'c2' }));
 });
+
+test('起きた記録は自分の分を1日1件だけ残せて、あとから変えられない', async () => {
+  await createGroup('alice');
+  await join('bob');
+  const wake = (uid, day, minute = 400) => ({ uid, day, minute, planned: 420, createdAt: serverTimestamp() });
+  await assertSucceeds(setDoc(doc(db('alice'), 'groups/g1/wakes/alice_2026-12-20'), wake('alice', '2026-12-20')));
+  await assertSucceeds(getDocs(collection(db('bob'), 'groups/g1/wakes')));
+  await assertFails(setDoc(doc(db('alice'), 'groups/g1/wakes/alice_2026-12-20'), wake('alice', '2026-12-20', 300)));
+  await assertFails(setDoc(doc(db('alice'), 'groups/g1/wakes/bob_2026-12-20'), wake('bob', '2026-12-20')));
+  await assertFails(setDoc(doc(db('alice'), 'groups/g1/wakes/alice_2026-12-21'), wake('alice', '2026-12-20')));
+  await assertFails(setDoc(doc(db('alice'), 'groups/g1/wakes/alice_x'), wake('alice', 'x')));
+  await assertFails(getDocs(collection(db('eve'), 'groups/g1/wakes')));
+});

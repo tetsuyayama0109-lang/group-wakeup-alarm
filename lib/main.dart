@@ -1,4 +1,6 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'data/firestore_backend.dart';
@@ -13,12 +15,25 @@ const _demo = bool.fromEnvironment('DEMO');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Web版では、日本語フォントを読み終えてから画面を出す（読み込み中に文字が□になるのを防ぐ）。
+  if (kIsWeb) await _loadFonts();
   if (_demo) {
     runApp(GroupWakeupApp(state: AppState()));
     return;
   }
   await Firebase.initializeApp(options: currentFirebaseOptions);
   runApp(const LiveApp());
+}
+
+Future<void> _loadFonts() async {
+  try {
+    await Future.wait([
+      (FontLoader('NotoSansJP')..addFont(rootBundle.load('assets/fonts/NotoSansJP.ttf'))).load(),
+      (FontLoader('SpaceGrotesk')..addFont(rootBundle.load('assets/fonts/SpaceGrotesk.ttf'))).load(),
+    ]);
+  } catch (_) {
+    // 読めなくても起動は続ける
+  }
 }
 
 /// 仮データでも本番でも使う、アプリの外枠。

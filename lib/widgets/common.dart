@@ -196,7 +196,7 @@ class SegmentTabs extends StatelessWidget {
 void showToast(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+    ..showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 3)));
 }
 
 /// 何人起きたかを示す光る輪。中央に時刻。

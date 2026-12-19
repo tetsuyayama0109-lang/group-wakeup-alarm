@@ -52,7 +52,28 @@ abstract class GroupBackend {
 
   /// 自分の起きる時刻を変える。
   Future<void> setPlannedMinute(int minute);
+
+  /// 起きた記録を残す（1日1回）。カレンダーとランキングに使う。
+  Future<void> logWake(DateTime at, int plannedMinute);
+
+  /// 直近の起きた記録（みんなの分）。
+  Stream<List<WakeLog>> wakeLogs();
 }
+
+/// 1日1回の「起きた」記録。
+class WakeLog {
+  const WakeLog({required this.uid, required this.day, required this.minute, required this.planned});
+
+  final String uid;
+
+  /// 'yyyy-MM-dd'
+  final String day;
+  final int minute;
+  final int planned;
+}
+
+String dayKey(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 /// 自分あてに届いた声。
 class RemoteVoice {

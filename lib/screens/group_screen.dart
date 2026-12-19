@@ -139,29 +139,31 @@ class GroupScreen extends StatelessWidget {
                 ),
               const SizedBox(height: 8),
             ],
-            const SizedBox(height: 12),
-            const Text(
-              '寝ている側の画面（デモ）',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.muted, fontSize: 12),
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(onPressed: () => open(const AlarmScreen()), child: const Text('アラーム画面')),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: state.others.isEmpty
-                        ? null
-                        : () => open(IncomingCallScreen(callerId: state.others.first.id)),
-                    child: const Text('着信画面'),
+            if (state.backend == null) ...[
+              const SizedBox(height: 12),
+              const Text(
+                '寝ている側の画面（デモ）',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.muted, fontSize: 12),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(onPressed: () => open(const AlarmScreen()), child: const Text('アラーム画面')),
                   ),
-                ),
-              ],
-            ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: state.others.isEmpty
+                          ? null
+                          : () => open(IncomingCallScreen(callerId: state.others.first.id)),
+                      child: const Text('着信画面'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

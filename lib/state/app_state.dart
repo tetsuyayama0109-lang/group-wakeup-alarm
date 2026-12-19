@@ -11,7 +11,7 @@ import 'models.dart';
 /// アプリ全体の状態。
 ///
 /// [AppState.new] は仮データのデモ。[AppState.live] はサーバー（Firestore など）と同期する。
-/// 録音ライブラリはサーバーと同期する（見本の3件だけは端末内）。「せかいの朝クラブ」はまだ仮データ。
+/// 同期中は見本のデータを一切入れない（録音・記録・せかいの朝クラブは、実際のものだけ）。
 class AppState extends ChangeNotifier {
   AppState({DateTime? now, VoiceIO? voice})
     : _fixedNow = now ?? DateTime(2026, 12, 20, 7, 12),
@@ -27,8 +27,14 @@ class AppState extends ChangeNotifier {
       myId = server.uid,
       groupName = server.groupName,
       voice = voice ?? DeviceVoiceIO() {
-    _seedLocal();
+    groupClipId = '';
     _subs.add(server.members().listen(_onMembers));
+    _subs.add(
+      server.wakeLogs().listen((logs) {
+        _wakeLogs = logs;
+        notifyListeners();
+      }),
+    );
     // 時刻が進むと「寝坊中」などが変わるので、15秒ごとに見直す。
     _ticker = Timer.periodic(const Duration(seconds: 15), (_) {
       if (_lastRemote != null) _onMembers(_lastRemote!);
@@ -56,6 +62,7 @@ class AppState extends ChangeNotifier {
   Timer? _ticker;
   List<RemoteMember>? _lastRemote;
   List<RemoteVoice> _voicesToMe = const [];
+  List<WakeLog> _wakeLogs = const [];
 
   final DateTime? _fixedNow;
   final GroupBackend? backend;
@@ -85,7 +92,15 @@ class AppState extends ChangeNotifier {
   bool get hasMe => members.any((m) => m.id == myId);
   Member get me => members.firstWhere((m) => m.id == myId);
   List<Member> get others => members.where((m) => m.id != myId).toList();
-  VoiceClip get groupClip => clips.firstWhere((c) => c.id == groupClipId, orElse: () => clips.first);
+
+  /// グループの目覚まし音。録音がまだ1件もなければ電子音（音声データなし）。
+  VoiceClip get groupClip => clips.firstWhere(
+    (c) => c.id == groupClipId,
+    orElse: () => clips.isNotEmpty ? clips.first : VoiceClip(id: '', title: '電子音', seconds: 3, by: ''),
+  );
+
+  /// せかいの朝クラブがまだ使えるか（同期中は、本物の仕組みができるまで空）。
+  bool get worldIsSample => backend == null;
   int get awakeCount => members.where((m) => m.status == WakeStatus.awake).length;
 
   Member member(String id) => members.firstWhere((m) => m.id == id);
@@ -308,7 +323,9 @@ class AppState extends ChangeNotifier {
       chat.add(ChatMessage(kind: ChatKind.system, text: text));
     } else {
       final at = now;
+      final planned = me.plannedMinute;
       _send((b) => b.markAwake(at));
+      _send((b) => b.logWake(at, planned));
       _send((b) => b.addMessage(ChatKind.system, text));
     }
     notifyListeners();
@@ -376,6 +393,16 @@ class AppState extends ChangeNotifier {
             late: m.wokeMinute != null && m.wokeMinute! > m.plannedMinute + 10,
           ),
       ];
+    } else if (backend != null) {
+      final key = dayKey(d);
+      rows = [
+        for (final l in _wakeLogs.where((l) => l.day == key))
+          WakeRecord(
+            name: l.uid == myId ? me.name : (members.where((m) => m.id == l.uid).firstOrNull?.name ?? '元メンバー'),
+            minute: l.minute,
+            late: l.minute > l.planned + 10,
+          ),
+      ];
     } else {
       rows = [
         for (var i = 0; i < members.length; i++)
@@ -405,7 +432,7 @@ class AppState extends ChangeNotifier {
     for (var i = 0; i < 7; i++) {
       final order = wakeOrder(now.subtract(Duration(days: i)));
       if (order.isNotEmpty && order.first.minute != null) {
-        counts[order.first.name] = counts[order.first.name]! + 1;
+        counts[order.first.name] = (counts[order.first.name] ?? 0) + 1;
       }
     }
     return counts;
