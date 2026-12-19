@@ -2,6 +2,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'data/firestore_backend.dart';
+import 'firebase_options.dart';
 import 'screens/home_shell.dart';
 import 'screens/onboarding_screen.dart';
 import 'state/app_state.dart';
@@ -16,7 +17,7 @@ Future<void> main() async {
     runApp(GroupWakeupApp(state: AppState()));
     return;
   }
-  await Firebase.initializeApp();
+  await Firebase.initializeApp(options: currentFirebaseOptions);
   runApp(const LiveApp());
 }
 
