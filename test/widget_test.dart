@@ -1,6 +1,6 @@
 import 'dart:ui' show Size;
 
-import 'package:flutter/widgets.dart' show EditableText, NavigatorState, Navigator;
+import 'package:flutter/widgets.dart' show EditableText, NavigatorState, Navigator, Scrollable, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:group_wakeup/main.dart';
 import 'package:group_wakeup/state/app_state.dart';
@@ -83,8 +83,15 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(GroupWakeupApp(state: AppState()));
-    for (final label in ['チャット', '記録', '世界', 'ライブラリ', 'アラーム画面', '着信画面']) {
-      await tester.ensureVisible(find.text(label));
+    for (final label in ['チャット', '記録', '世界', 'ライブラリ']) {
+      await tester.tap(find.byKey(ValueKey('tab-$label')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: label);
+    }
+    await tester.tap(find.byKey(const ValueKey('tab-ホーム')));
+    await tester.pumpAndSettle();
+    for (final label in ['アラーム画面', '着信画面']) {
+      await tester.scrollUntilVisible(find.text(label), 200, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
@@ -101,7 +108,7 @@ void main() {
 
     final state = AppState();
     await tester.pumpWidget(GroupWakeupApp(state: state));
-    await tester.tap(find.text('ライブラリ'));
+    await tester.tap(find.byKey(const ValueKey('tab-ライブラリ')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('新しく録音'));
     await tester.pumpAndSettle();
