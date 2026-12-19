@@ -2,6 +2,7 @@ import Flutter
 import UIKit
 
 #if canImport(AlarmKit)
+import ActivityKit
 import AlarmKit
 import SwiftUI
 #endif
@@ -101,7 +102,7 @@ enum WakeAlarm {
     )
     let schedule = Alarm.Schedule.relative(.init(
       time: .init(hour: hour, minute: minute),
-      repeats: .weekly(Locale.Weekday.allCases)
+      repeats: .weekly([.sunday, .monday, .tuesday, .wednesday, .thursday, .friday, .saturday])
     ))
     let id = UUID()
     let configuration = AlarmManager.AlarmConfiguration<WakeMetadata>.alarm(
