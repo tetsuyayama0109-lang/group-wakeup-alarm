@@ -62,6 +62,31 @@ class FakeBackend implements GroupBackend {
   Future<void> logWake(DateTime at, int plannedMinute) async => calls.add('log ${dayKey(at)} $plannedMinute');
   @override
   Stream<List<WakeLog>> wakeLogs() => wakeCtl.stream;
+
+  final worldCtl = StreamController<List<WorldPost>>.broadcast();
+  final blockedCtl = StreamController<Set<String>>.broadcast();
+  int? watchedHour;
+  @override
+  Stream<List<WorldPost>> worldPosts(int hour) {
+    watchedHour = hour;
+    return worldCtl.stream;
+  }
+
+  @override
+  Future<void> postWorld(int hour, String name, {String text = '', Uint8List? audio, int seconds = 0}) async =>
+      calls.add('world $hour $name $text${audio == null ? '' : ' voice$seconds'}');
+  @override
+  Future<void> deleteWorldPost(int hour, String postId) async => calls.add('wdel $postId');
+  @override
+  Future<void> reportWorldPost(int hour, String postId, String postUid) async => calls.add('report $postId $postUid');
+  @override
+  Stream<Set<String>> blockedUsers() => blockedCtl.stream;
+  @override
+  Future<void> blockUser(String uid) async => calls.add('block $uid');
+  @override
+  Stream<bool> worldRulesAgreed() => const Stream.empty();
+  @override
+  Future<void> agreeWorldRules() async => calls.add('agree');
 }
 
 void main() {
@@ -101,7 +126,7 @@ void main() {
   test('本番では見本のデータを一切出さない（録音・記録・世界）', () async {
     final (_, s) = await setup();
     expect(s.clips, isEmpty);
-    expect(s.worldVoices, isEmpty);
+    expect(s.worldPosts, isEmpty);
     expect(s.groupClip.audio, isNull);
     final yesterday = now.subtract(const Duration(days: 1));
     expect(s.wakeOrder(yesterday), isEmpty);
@@ -157,5 +182,37 @@ void main() {
     expect(b.calls, contains('plan 400'));
     expect(s.me.plannedMinute, 400);
     s.dispose();
+  });
+
+  test('せかいの朝クラブ：部屋ごとに本物の投稿だけを出し、投稿・通報・ブロック・削除はサーバーに送る', () async {
+    final (b, s) = await setup();
+    expect(b.watchedHour, 6);
+    s.setWorldHour(7);
+    expect(b.watchedHour, 7);
+    b.worldCtl.add([
+      WorldPost(id: 'p1', uid: 'x', name: 'たろう', hour: 7, at: now, text: 'おはよう'),
+      WorldPost(id: 'p2', uid: 'y', name: 'はなこ', hour: 7, at: now, text: 'やあ'),
+      WorldPost(id: 'p3', uid: 'u1', name: 'てつや', hour: 7, at: now, text: '起きた'),
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.worldPosts.map((p) => p.id), ['p1', 'p2', 'p3']);
+    expect(s.isMyWorldPost(s.worldPosts.last), isTrue);
+
+    expect(await s.postWorld(text: '  おはよう！ '), isNull);
+    expect(await s.postWorld(text: '   '), isNull);
+    expect(await s.postWorld(text: 'あ' * 301), isNotNull);
+
+    await s.reportWorld(s.worldPosts.first);
+    expect(s.worldPosts.map((p) => p.id), ['p2', 'p3']);
+    await s.blockWorld(s.worldPosts.first);
+    expect(s.worldPosts.map((p) => p.id), ['p3']);
+    await s.deleteWorldPost(s.worldPosts.first);
+    expect(s.worldPosts, isEmpty);
+    expect(
+      b.calls.where(
+        (c) => c.startsWith('world') || c.startsWith('report') || c.startsWith('block') || c.startsWith('wdel'),
+      ),
+      ['world 7 てつや おはよう！', 'report p1 x', 'block y', 'wdel p3'],
+    );
   });
 }

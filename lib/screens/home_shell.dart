@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../state/app_state.dart';
 import '../theme.dart';
 import 'chat_screen.dart';
 import 'group_screen.dart';
@@ -35,10 +36,30 @@ class HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    final state = AppScope.of(context);
     return Scaffold(
-      body: IndexedStack(
-        index: _index,
-        children: const [GroupScreen(), ChatScreen(), RecordsScreen(), WorldScreen(), LibraryScreen()],
+      body: Column(
+        children: [
+          if (state.lastError != null)
+            SafeArea(
+              bottom: false,
+              child: Material(
+                color: AppColors.late.withValues(alpha: 0.18),
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.wifi_off, color: AppColors.late),
+                  title: const Text('保存できなかった操作があります。通信を確かめて、もう一度お試しください'),
+                  trailing: IconButton(tooltip: '閉じる', icon: const Icon(Icons.close), onPressed: state.clearError),
+                ),
+              ),
+            ),
+          Expanded(
+            child: IndexedStack(
+              index: _index,
+              children: const [GroupScreen(), ChatScreen(), RecordsScreen(), WorldScreen(), LibraryScreen()],
+            ),
+          ),
+        ],
       ),
       bottomNavigationBar: SafeArea(
         minimum: const EdgeInsets.fromLTRB(12, 0, 12, 12),

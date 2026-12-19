@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { arrayUnion, doc, getDoc, increment, serverTimestamp, setDoc, updateDoc, writeBatch, addDoc, collection, getDocs, Bytes } from 'firebase/firestore';
+import { arrayUnion, deleteDoc, doc, getDoc, increment, serverTimestamp, setDoc, updateDoc, writeBatch, addDoc, collection, getDocs, Bytes } from 'firebase/firestore';
 
 let env;
 before(async () => {
@@ -132,4 +132,31 @@ test('起きた記録は自分の分を1日1件だけ残せて、あとから変
   await assertFails(setDoc(doc(db('alice'), 'groups/g1/wakes/alice_2026-12-21'), wake('alice', '2026-12-20')));
   await assertFails(setDoc(doc(db('alice'), 'groups/g1/wakes/alice_x'), wake('alice', 'x')));
   await assertFails(getDocs(collection(db('eve'), 'groups/g1/wakes')));
+});
+
+test('せかいの朝クラブ：ログインした人はだれでも読めて、自分の名前で投稿でき、自分の投稿だけ消せる', async () => {
+  const post = (uid, extra = {}) => ({ uid, name: 'A', text: 'おはよう', seconds: 0, createdAt: serverTimestamp(), ...extra });
+  await assertSucceeds(setDoc(doc(db('alice'), 'worldRooms/h6/posts/p1'), post('alice')));
+  await assertSucceeds(getDocs(collection(db('bob'), 'worldRooms/h6/posts')));
+  await assertFails(getDocs(collection(env.unauthenticatedContext().firestore(), 'worldRooms/h6/posts')));
+  await assertFails(setDoc(doc(db('alice'), 'worldRooms/h6/posts/p2'), post('bob')));
+  await assertFails(setDoc(doc(db('alice'), 'worldRooms/h9/posts/p3'), post('alice')));
+  await assertFails(setDoc(doc(db('alice'), 'worldRooms/h6/posts/p4'), post('alice', { text: 'あ'.repeat(301) })));
+  await assertFails(setDoc(doc(db('alice'), 'worldRooms/h6/posts/p5'), post('alice', { text: '' })));
+  await assertSucceeds(setDoc(doc(db('alice'), 'worldRooms/h6/posts/p6'), post('alice', { text: '', audio: Bytes.fromUint8Array(new Uint8Array(100)), seconds: 3 })));
+  await assertFails(updateDoc(doc(db('alice'), 'worldRooms/h6/posts/p1'), { text: '書き換え' }));
+  await assertFails(deleteDoc(doc(db('bob'), 'worldRooms/h6/posts/p1')));
+  await assertSucceeds(deleteDoc(doc(db('alice'), 'worldRooms/h6/posts/p1')));
+});
+
+test('通報は自分の名前で送れて、だれも読めない', async () => {
+  const rep = (by) => ({ hour: 6, postId: 'p1', postUid: 'alice', by, createdAt: serverTimestamp() });
+  await assertSucceeds(addDoc(collection(db('bob'), 'worldReports'), rep('bob')));
+  await assertFails(addDoc(collection(db('bob'), 'worldReports'), rep('alice')));
+  await assertFails(getDocs(collection(db('bob'), 'worldReports')));
+});
+
+test('ブロックとルールへの同意は、自分のユーザー情報に保存できる', async () => {
+  await assertSucceeds(setDoc(doc(db('bob'), 'users/bob'), { blocked: ['alice'], worldRulesAgreedAt: serverTimestamp() }, { merge: true }));
+  await assertFails(setDoc(doc(db('bob'), 'users/alice'), { blocked: ['bob'] }, { merge: true }));
 });

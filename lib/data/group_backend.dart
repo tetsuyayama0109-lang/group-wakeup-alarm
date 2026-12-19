@@ -58,6 +58,28 @@ abstract class GroupBackend {
 
   /// 直近の起きた記録（みんなの分）。
   Stream<List<WakeLog>> wakeLogs();
+
+  // ---- せかいの朝クラブ（アプリを使う全員のオープンチャット） ----
+
+  /// その時間帯の部屋の新しい投稿（古い順）。
+  Stream<List<WorldPost>> worldPosts(int hour);
+
+  /// 文字か声を投稿する。
+  Future<void> postWorld(int hour, String name, {String text = '', Uint8List? audio, int seconds = 0});
+
+  /// 自分の投稿を消す。
+  Future<void> deleteWorldPost(int hour, String postId);
+
+  /// 運営に通報する。
+  Future<void> reportWorldPost(int hour, String postId, String postUid);
+
+  /// ブロックした人（自分にだけ見えなくなる）。
+  Stream<Set<String>> blockedUsers();
+  Future<void> blockUser(String uid);
+
+  /// せかいの朝クラブのルールに同意したか。
+  Stream<bool> worldRulesAgreed();
+  Future<void> agreeWorldRules();
 }
 
 /// 1日1回の「起きた」記録。

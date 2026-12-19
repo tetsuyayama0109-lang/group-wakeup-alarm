@@ -67,7 +67,7 @@ class FirestoreBackend implements GroupBackend {
       })
       ..set(db.collection('inviteCodes').doc(code), {'groupId': group.id})
       ..set(group.collection('members').doc(uid), _memberData(myName, plannedMinute))
-      ..set(db.collection('users').doc(uid), {'name': myName, 'groupId': group.id});
+      ..set(db.collection('users').doc(uid), {'name': myName, 'groupId': group.id}, SetOptions(merge: true));
     await batch.commit();
     return FirestoreBackend._(db, uid, group.id, groupName, code);
   }
@@ -91,7 +91,7 @@ class FirestoreBackend implements GroupBackend {
     });
     final batch = db.batch()
       ..set(group.collection('members').doc(uid), _memberData(myName, plannedMinute))
-      ..set(db.collection('users').doc(uid), {'name': myName, 'groupId': groupId});
+      ..set(db.collection('users').doc(uid), {'name': myName, 'groupId': groupId}, SetOptions(merge: true));
     await batch.commit();
     final snap = await group.get();
     return FirestoreBackend._(db, uid, groupId, snap['name'] as String, normalized);
@@ -188,6 +188,74 @@ class FirestoreBackend implements GroupBackend {
           ],
         );
   }
+
+  CollectionReference<Map<String, dynamic>> _room(int hour) =>
+      _db.collection('worldRooms').doc('h$hour').collection('posts');
+
+  @override
+  Stream<List<WorldPost>> worldPosts(int hour) => _room(hour)
+      .orderBy('createdAt')
+      .limitToLast(100)
+      .snapshots()
+      .map(
+        (s) => [
+          for (final d in s.docs)
+            WorldPost(
+              id: d.id,
+              uid: d.data()['uid'] as String? ?? '',
+              name: d.data()['name'] as String? ?? '',
+              hour: hour,
+              at: (d.data()['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+              text: d.data()['text'] as String? ?? '',
+              audio: (d.data()['audio'] as Blob?)?.bytes,
+              seconds: (d.data()['seconds'] as num?)?.toInt() ?? 0,
+            ),
+        ],
+      );
+
+  @override
+  Future<void> postWorld(int hour, String name, {String text = '', Uint8List? audio, int seconds = 0}) => _room(hour)
+      .add({
+        'uid': uid,
+        'name': name,
+        'text': text,
+        if (audio != null) 'audio': Blob(audio),
+        'seconds': seconds,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+  @override
+  Future<void> deleteWorldPost(int hour, String postId) => _room(hour).doc(postId).delete();
+
+  @override
+  Future<void> reportWorldPost(int hour, String postId, String postUid) => _db.collection('worldReports').add({
+    'hour': hour,
+    'postId': postId,
+    'postUid': postUid,
+    'by': uid,
+    'createdAt': FieldValue.serverTimestamp(),
+  });
+
+  @override
+  Stream<Set<String>> blockedUsers() => _db
+      .collection('users')
+      .doc(uid)
+      .snapshots()
+      .map((d) => {...((d.data()?['blocked'] as List?) ?? const []).whereType<String>()});
+
+  @override
+  Future<void> blockUser(String other) => _db.collection('users').doc(uid).set({
+    'blocked': FieldValue.arrayUnion([other]),
+  }, SetOptions(merge: true));
+
+  @override
+  Stream<bool> worldRulesAgreed() =>
+      _db.collection('users').doc(uid).snapshots().map((d) => d.data()?['worldRulesAgreedAt'] != null);
+
+  @override
+  Future<void> agreeWorldRules() => _db.collection('users').doc(uid).set({
+    'worldRulesAgreedAt': FieldValue.serverTimestamp(),
+  }, SetOptions(merge: true));
 
   @override
   Future<void> addMessage(ChatKind kind, String text) => _group.collection('messages').add({
