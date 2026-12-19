@@ -157,4 +157,25 @@ void main() {
     expect(s.ringOnce(), 3);
     expect(wavSeconds(io.lastPlayed!), 3);
   });
+
+  testWidgets('おやすみモードが小さい画面でもはみ出さない', (tester) async {
+    tester.view.physicalSize = const Size(750, 1334);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final state = AppState(voice: FakeVoiceIO())..setAlarmOn(false);
+    await tester.pumpWidget(GroupWakeupApp(state: state));
+    state.setAlarmOn(true);
+    state.setAlarmTime(9 * 60);
+    await tester.pump();
+    await tester.scrollUntilVisible(find.text('おやすみモードにする'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('おやすみモードにする'));
+    await tester.pump();
+    await tester.tap(find.text('おやすみモードにする'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('9:00 に鳴ります'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('終わる'));
+    await tester.pumpAndSettle();
+  });
 }
