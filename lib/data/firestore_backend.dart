@@ -15,6 +15,7 @@ import 'group_backend.dart';
 ///   groups/{groupId}/messages/{id}   { kind, text, from, createdAt }
 ///   groups/{groupId}/clips/{id}      { title, seconds, ownerId, audio(WAV), createdAt }
 ///   groups/{groupId}/voices/{id}     { to, from, clipId, createdAt }
+///   groups/{groupId}/wakes/{uid_day} { uid, day, minute, planned, createdAt }  1日1件の起きた記録
 ///   groups/{groupId}.groupClipId     グループの目覚まし音
 class FirestoreBackend implements GroupBackend {
   FirestoreBackend._(this._db, this.uid, this.groupId, this.groupName, this.inviteCode);
@@ -155,6 +156,38 @@ class FirestoreBackend implements GroupBackend {
   @override
   Future<void> markAwake(DateTime at) =>
       _group.collection('members').doc(uid).update({'wokeAt': Timestamp.fromDate(at)});
+
+  @override
+  Future<void> logWake(DateTime at, int plannedMinute) {
+    final day = dayKey(at);
+    return _group.collection('wakes').doc('${uid}_$day').set({
+      'uid': uid,
+      'day': day,
+      'minute': at.hour * 60 + at.minute,
+      'planned': plannedMinute,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  @override
+  Stream<List<WakeLog>> wakeLogs() {
+    final from = dayKey(DateTime.now().subtract(const Duration(days: 62)));
+    return _group
+        .collection('wakes')
+        .where('day', isGreaterThanOrEqualTo: from)
+        .snapshots()
+        .map(
+          (s) => [
+            for (final d in s.docs)
+              WakeLog(
+                uid: d.data()['uid'] as String? ?? '',
+                day: d.data()['day'] as String? ?? '',
+                minute: (d.data()['minute'] as num?)?.toInt() ?? 0,
+                planned: (d.data()['planned'] as num?)?.toInt() ?? 0,
+              ),
+          ],
+        );
+  }
 
   @override
   Future<void> addMessage(ChatKind kind, String text) => _group.collection('messages').add({

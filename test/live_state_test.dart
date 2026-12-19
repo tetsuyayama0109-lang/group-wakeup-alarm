@@ -56,6 +56,12 @@ class FakeBackend implements GroupBackend {
   Future<void> setGroupClip(String clipId) async => calls.add('group $clipId');
   @override
   Future<void> setPlannedMinute(int minute) async => calls.add('plan $minute');
+
+  final wakeCtl = StreamController<List<WakeLog>>.broadcast();
+  @override
+  Future<void> logWake(DateTime at, int plannedMinute) async => calls.add('log ${dayKey(at)} $plannedMinute');
+  @override
+  Stream<List<WakeLog>> wakeLogs() => wakeCtl.stream;
 }
 
 void main() {
@@ -88,9 +94,33 @@ void main() {
     final (b, s) = await setup();
     s.wakeUp();
     s.sendChatText(' おはよう ');
-    s.sendClip('u3', 'c1');
     await Future<void>.delayed(Duration.zero);
-    expect(b.calls, ['awake 7:12', 'msg system てつやさんが7:12に起きました', 'msg text おはよう', 'voice u3']);
+    expect(b.calls, ['awake 7:12', 'log 2026-12-20 430', 'msg system てつやさんが7:12に起きました', 'msg text おはよう']);
+  });
+
+  test('本番では見本のデータを一切出さない（録音・記録・世界）', () async {
+    final (_, s) = await setup();
+    expect(s.clips, isEmpty);
+    expect(s.worldVoices, isEmpty);
+    expect(s.groupClip.audio, isNull);
+    final yesterday = now.subtract(const Duration(days: 1));
+    expect(s.wakeOrder(yesterday), isEmpty);
+    expect(s.meLateOn(yesterday), isNull);
+    // 一番乗りは、今朝本当に起きた「さき」の1回だけ
+    expect(s.firstPlaceCounts().values.fold<int>(0, (a, b) => a + b), 1);
+  });
+
+  test('過去の記録は、サーバーに残った本物の起床記録だけから作る', () async {
+    final (b, s) = await setup();
+    b.wakeCtl.add(const [
+      WakeLog(uid: 'u2', day: '2026-12-19', minute: 400, planned: 420),
+      WakeLog(uid: 'u1', day: '2026-12-19', minute: 450, planned: 420),
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    final order = s.wakeOrder(DateTime(2026, 12, 19));
+    expect(order.map((r) => r.minute), [400, 450]);
+    expect(s.meLateOn(DateTime(2026, 12, 19)), isTrue);
+    expect(s.wakeOrder(DateTime(2026, 12, 18)), isEmpty);
   });
 
   test('チャットはサーバーから届いたものがそのまま一覧になる', () async {

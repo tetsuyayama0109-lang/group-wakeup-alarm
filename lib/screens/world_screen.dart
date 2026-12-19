@@ -27,21 +27,35 @@ class WorldScreen extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            'それぞれの国の${state.worldHour}時台に起きる人のグループです。届く声は自動チェック済みです。',
+            state.worldIsSample
+                ? 'それぞれの国の${state.worldHour}時台に起きる人のグループです。届く声は自動チェック済みです。'
+                : '世界中で${state.worldHour}時台に起きる人のグループです。',
             style: const TextStyle(color: AppColors.muted, fontSize: 13),
           ),
-          const SizedBox(height: 10),
-          Material(
-            color: AppColors.card,
-            borderRadius: BorderRadius.circular(12),
-            child: SwitchListTile(
-              value: state.worldWakeEnabled,
-              onChanged: (_) => state.toggleWorldWake(),
-              title: const Text('世界の声でも起こしてもらう', style: TextStyle(fontSize: 14)),
-              activeTrackColor: AppColors.answer,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          if (!state.worldIsSample) ...[
+            const SizedBox(height: 40),
+            const Icon(Icons.public, size: 48, color: AppColors.muted),
+            const SizedBox(height: 12),
+            const Text(
+              'まだ世界からの声はありません。\n世界の人とつながる仕組みは準備中です。できあがったら、ここに声が届きます。',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.muted, fontSize: 14, height: 1.7),
             ),
-          ),
+          ],
+          if (state.worldIsSample) ...[
+            const SizedBox(height: 10),
+            Material(
+              color: AppColors.card,
+              borderRadius: BorderRadius.circular(12),
+              child: SwitchListTile(
+                value: state.worldWakeEnabled,
+                onChanged: (_) => state.toggleWorldWake(),
+                title: const Text('世界の声でも起こしてもらう', style: TextStyle(fontSize: 14)),
+                activeTrackColor: AppColors.answer,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ],
           for (final v in state.worldVoices) ...[
             const SizedBox(height: 10),
             AppCard(
@@ -122,12 +136,14 @@ class WorldScreen extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 16),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(44, 52)),
-            onPressed: () => showToast(context, '録音して送る機能はこれから作ります'),
-            child: Text('世界の${state.worldHour}時台のみんなに声を届ける'),
-          ),
+          if (state.worldIsSample) ...[
+            const SizedBox(height: 16),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(44, 52)),
+              onPressed: () => showToast(context, '録音して送る機能はこれから作ります'),
+              child: Text('世界の${state.worldHour}時台のみんなに声を届ける'),
+            ),
+          ],
         ],
       ),
     );

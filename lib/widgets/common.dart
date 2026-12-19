@@ -180,7 +180,7 @@ class SegmentTabs extends StatelessWidget {
                     minimumSize: const Size(44, 40),
                     backgroundColor: i == selected ? AppColors.accent : Colors.transparent,
                     foregroundColor: i == selected ? AppColors.onAccent : AppColors.muted,
-                    textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                    textStyle: const TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w700, fontSize: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   child: Text(labels[i]),
@@ -196,7 +196,7 @@ class SegmentTabs extends StatelessWidget {
 void showToast(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+    ..showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 3)));
 }
 
 /// 何人起きたかを示す光る輪。中央に時刻。
