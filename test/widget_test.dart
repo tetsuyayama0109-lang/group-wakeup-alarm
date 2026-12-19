@@ -51,8 +51,8 @@ void main() {
 
     test('通報した世界の声は表示されない', () {
       final s = AppState(voice: FakeVoiceIO());
-      s.reportWorld('w1');
-      expect(s.worldVoices.map((v) => v.id), isNot(contains('w1')));
+      s.reportWorld(s.worldPosts.firstWhere((p) => p.id == 'w1'));
+      expect(s.worldPosts.map((v) => v.id), isNot(contains('w1')));
     });
 
     test('空のチャットは送られない', () {
@@ -196,5 +196,26 @@ void main() {
     await tester.tap(find.text('${formatMinute(expected)} に設定する'));
     await tester.pumpAndSettle();
     expect(state.me.plannedMinute, expected);
+  });
+
+  testWidgets('せかいの朝クラブ：はじめての投稿でルールに同意すると投稿できる', (tester) async {
+    tester.view.physicalSize = const Size(750, 1334);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final state = AppState(voice: FakeVoiceIO());
+    await tester.pumpWidget(GroupWakeupApp(state: state));
+    await tester.tap(find.byKey(const ValueKey('tab-世界')));
+    await tester.pumpAndSettle();
+    state.setWorldHour(6);
+    await tester.pumpAndSettle();
+    expect(find.text('一緒にがんばろう'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('world-input')), 'はじめまして');
+    await tester.tap(find.byTooltip('送る'));
+    await tester.pumpAndSettle();
+    expect(find.text('せかいの朝クラブのルール'), findsOneWidget);
+    await tester.tap(find.text('同意して投稿する'));
+    await tester.pumpAndSettle();
+    expect(find.text('はじめまして'), findsOneWidget);
+    expect(state.worldRulesAgreed, isTrue);
   });
 }

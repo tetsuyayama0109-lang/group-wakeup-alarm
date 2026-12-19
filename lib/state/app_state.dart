@@ -30,6 +30,19 @@ class AppState extends ChangeNotifier {
     groupClipId = '';
     _subs.add(server.members().listen(_onMembers));
     _subs.add(
+      server.blockedUsers().listen((b) {
+        _blocked = b;
+        notifyListeners();
+      }),
+    );
+    _subs.add(
+      server.worldRulesAgreed().listen((a) {
+        worldRulesAgreed = a;
+        notifyListeners();
+      }),
+    );
+    _watchWorld();
+    _subs.add(
       server.wakeLogs().listen((logs) {
         _wakeLogs = logs;
         notifyListeners();
@@ -73,18 +86,27 @@ class AppState extends ChangeNotifier {
   /// 同期中にサーバーから届いた最後のエラー。
   Object? lastError;
 
+  void clearError() {
+    lastError = null;
+    notifyListeners();
+  }
+
   DateTime get now => _fixedNow ?? DateTime.now();
   String? get inviteCode => backend?.inviteCode;
 
   final List<Member> members = [];
   final List<VoiceClip> clips = [];
   final List<ChatMessage> chat = [];
-  final List<WorldVoice> _worldVoices = [];
+  List<WorldPost> _worldPosts = [];
   final Set<String> _hiddenWorld = {};
-  final Set<String> _thankedWorld = {};
+  Set<String> _blocked = {};
+  StreamSubscription<List<WorldPost>>? _worldSub;
+  bool _worldHourChosen = false;
+
+  /// せかいの朝クラブの読み込みや投稿で起きたエラー（表示用）。
+  String? worldError;
 
   late String groupClipId;
-  bool worldWakeEnabled = false;
   int worldHour = 6;
   int _clipSeq = 0;
 
@@ -99,7 +121,7 @@ class AppState extends ChangeNotifier {
     orElse: () => clips.isNotEmpty ? clips.first : VoiceClip(id: '', title: '電子音', seconds: 3, by: ''),
   );
 
-  /// せかいの朝クラブがまだ使えるか（同期中は、本物の仕組みができるまで空）。
+  /// せかいの朝クラブが見本（デモ）か。
   bool get worldIsSample => backend == null;
   int get awakeCount => members.where((m) => m.status == WakeStatus.awake).length;
 
@@ -112,6 +134,7 @@ class AppState extends ChangeNotifier {
       s.cancel();
     }
     _ticker?.cancel();
+    _worldSub?.cancel();
     super.dispose();
   }
 
@@ -198,12 +221,6 @@ class AppState extends ChangeNotifier {
     ]);
     _clipSeq = clips.length;
     groupClipId = 'c1';
-    _worldVoices.addAll([
-      WorldVoice(id: 'w1', name: 'Ana', country: 'ブラジル', minuteInHour: 6, seconds: 7, caption: '「おはよう！今日もいい一日にしよう」'),
-      WorldVoice(id: 'w2', name: 'Jonas', country: 'ドイツ', minuteInHour: 22, seconds: 5, caption: '「起きて！コーヒーが待ってるよ」'),
-      WorldVoice(id: 'w3', name: 'Mei', country: '台湾', minuteInHour: 41, seconds: 9, caption: '「おはよう、一緒にがんばろう」'),
-      WorldVoice(id: 'w4', name: 'Liam', country: 'カナダ', minuteInHour: 48, seconds: 6, caption: '「グッドモーニング！」'),
-    ]);
   }
 
   void _seed() {
@@ -215,6 +232,26 @@ class AppState extends ChangeNotifier {
       Member(id: 'mio', name: 'みお', plannedMinute: 465),
     ]);
     _seedLocal();
+    final t = DateTime(2026, 12, 20, 6);
+    _worldPosts = [
+      WorldPost(
+        id: 'w1',
+        uid: 'x1',
+        name: 'Ana',
+        hour: 6,
+        at: t.add(const Duration(minutes: 6)),
+        text: 'おはよう！今日もいい一日にしよう',
+      ),
+      WorldPost(
+        id: 'w2',
+        uid: 'x2',
+        name: 'Jonas',
+        hour: 6,
+        at: t.add(const Duration(minutes: 22)),
+        text: '起きた！コーヒー飲む',
+      ),
+      WorldPost(id: 'w3', uid: 'x3', name: 'Mei', hour: 6, at: t.add(const Duration(minutes: 41)), text: '一緒にがんばろう'),
+    ];
     chat.addAll([
       ChatMessage(kind: ChatKind.text, from: 'saki', text: '明日7時ね、起こしてー', minute: 23 * 60 + 40),
       ChatMessage(kind: ChatKind.text, from: myId, text: 'まかせて', minute: 23 * 60 + 41),
@@ -462,36 +499,112 @@ class AppState extends ChangeNotifier {
   String get _meLabel => backend == null ? 'あなた' : '${_remoteMyName ?? 'メンバー'}さん';
   String? _remoteMyName;
 
-  // ---- せかいの朝クラブ ----
+  // ---- せかいの朝クラブ（アプリを使う全員のオープンチャット） ----
 
-  List<WorldVoice> get worldVoices => _worldVoices.where((v) => !_hiddenWorld.contains(v.id)).toList();
-  bool thanked(String id) => _thankedWorld.contains(id);
+  static const worldHours = [4, 5, 6, 7, 8];
+
+  /// いまの部屋の投稿（ブロックした人・通報したものは出さない）。
+  List<WorldPost> get worldPosts => _worldPosts
+      .where((p) => p.hour == worldHour && !_hiddenWorld.contains(p.id) && !_blocked.contains(p.uid))
+      .toList();
+
+  bool isMyWorldPost(WorldPost p) => p.uid == myId;
+
+  /// せかいの朝クラブのルールに同意したか（最初の投稿の前に確認する）。
+  bool worldRulesAgreed = false;
+
+  void agreeWorldRules() {
+    worldRulesAgreed = true;
+    notifyListeners();
+    backend?.agreeWorldRules().catchError((Object _) {});
+  }
+
+  void _watchWorld() {
+    final b = backend;
+    if (b == null) return;
+    _worldSub?.cancel();
+    _worldPosts = [];
+    _worldSub = b
+        .worldPosts(worldHour)
+        .listen(
+          (posts) {
+            _worldPosts = posts;
+            worldError = null;
+            notifyListeners();
+          },
+          onError: (Object e) {
+            worldError = 'せかいの朝クラブを読み込めませんでした。通信を確かめてください';
+            notifyListeners();
+          },
+        );
+  }
+
+  /// 最初に開いたときは、自分の起きる時刻の部屋を選んでおく。
+  void chooseDefaultWorldHour() {
+    if (_worldHourChosen || !hasMe) return;
+    _worldHourChosen = true;
+    final h = (me.plannedMinute ~/ 60).clamp(worldHours.first, worldHours.last);
+    if (h != worldHour) setWorldHour(h);
+  }
 
   void setWorldHour(int hour) {
+    _worldHourChosen = true;
     worldHour = hour;
+    _watchWorld();
     notifyListeners();
   }
 
-  void toggleWorldWake() {
-    worldWakeEnabled = !worldWakeEnabled;
-    notifyListeners();
+  String get _worldName => backend == null ? 'あなた' : (_remoteMyName ?? 'メンバー');
+
+  /// 投稿する。失敗したらエラー文を返す。
+  Future<String?> postWorld({String text = '', Uint8List? audio, int seconds = 0}) async {
+    final t = text.trim();
+    if (t.isEmpty && audio == null) return null;
+    if (t.length > 300) return '300文字までにしてください';
+    final b = backend;
+    if (b == null) {
+      _worldPosts = [
+        ..._worldPosts,
+        WorldPost(
+          id: 'local${_worldPosts.length}',
+          uid: myId,
+          name: _worldName,
+          hour: worldHour,
+          at: now,
+          text: t,
+          audio: audio,
+          seconds: seconds,
+        ),
+      ];
+      notifyListeners();
+      return null;
+    }
+    try {
+      await b.postWorld(worldHour, _worldName, text: t, audio: audio, seconds: seconds);
+      return null;
+    } catch (_) {
+      return '送れませんでした。通信を確かめて、もう一度お試しください';
+    }
   }
 
-  void thankWorld(String id) {
-    _thankedWorld.add(id);
+  Future<void> deleteWorldPost(WorldPost p) async {
+    _hiddenWorld.add(p.id);
     notifyListeners();
+    await backend?.deleteWorldPost(p.hour, p.id).catchError((Object _) {});
   }
 
-  /// 通報。運営の確認が終わるまで表示しない。
-  void reportWorld(String id) {
-    _hiddenWorld.add(id);
+  /// 通報。自分にはすぐ見えなくなり、運営に知らせる。
+  Future<void> reportWorld(WorldPost p) async {
+    _hiddenWorld.add(p.id);
     notifyListeners();
+    await backend?.reportWorldPost(p.hour, p.id, p.uid).catchError((Object _) {});
   }
 
-  /// ブロック。いまは仮データなので通報と同じく非表示にする。
-  void blockWorld(String id) {
-    _hiddenWorld.add(id);
+  /// ブロック。その人の投稿はすべて見えなくなる。
+  Future<void> blockWorld(WorldPost p) async {
+    _blocked = {..._blocked, p.uid};
     notifyListeners();
+    await backend?.blockUser(p.uid).catchError((Object _) {});
   }
 }
 

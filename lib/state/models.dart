@@ -75,23 +75,35 @@ class ChatMessage {
   final int? minute;
 }
 
-/// 「せかいの朝クラブ」に届いた声。
-class WorldVoice {
-  WorldVoice({
+/// 「せかいの朝クラブ」（同じ時間帯に起きる人のオープンチャット）の投稿。
+class WorldPost {
+  WorldPost({
     required this.id,
+    required this.uid,
     required this.name,
-    required this.country,
-    required this.minuteInHour,
-    required this.seconds,
-    required this.caption,
+    required this.hour,
+    required this.at,
+    this.text = '',
+    this.audio,
+    this.seconds = 0,
   });
 
   final String id;
+
+  /// 投稿した人のユーザーID。
+  final String uid;
   final String name;
-  final String country;
-  final int minuteInHour;
+
+  /// 部屋（4〜8時台）。
+  final int hour;
+  final DateTime at;
+  final String text;
+
+  /// 声の投稿ならWAV。
+  final Uint8List? audio;
   final int seconds;
-  final String caption;
+
+  bool get isVoice => audio != null;
 }
 
 /// ランキングやカレンダーの1行。

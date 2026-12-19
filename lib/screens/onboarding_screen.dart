@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/models.dart';
 import '../theme.dart';
+import 'terms_screen.dart';
 import '../widgets/time_wheel.dart';
 import '../widgets/common.dart';
 
@@ -130,6 +131,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               child: _busy
                   ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
                   : Text(_mode == 0 ? 'グループを作ってはじめる' : '参加する'),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'はじめると、利用規約とプライバシーポリシーに同意したことになります。',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.muted, fontSize: 12),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TermsScreen())),
+              child: const Text('利用規約とプライバシーポリシーを読む'),
             ),
           ],
         ),
