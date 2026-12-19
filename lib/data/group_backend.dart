@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../state/models.dart';
 
 /// サーバー側から見たメンバー。起床状態はアプリ側で時刻から決める。
@@ -30,4 +32,30 @@ abstract class GroupBackend {
   Future<void> markAwake(DateTime at);
   Future<void> addMessage(ChatKind kind, String text);
   Future<void> addVoiceTo(String memberId);
+
+  /// グループのライブラリ（みんなの録音）。
+  Stream<List<VoiceClip>> clips();
+
+  /// グループの目覚まし音に選ばれている録音。未設定なら null。
+  Stream<String?> groupClipId();
+
+  /// 今日自分あてに届いた声の録音ID。新しい順。
+  Stream<List<RemoteVoice>> voicesToMe();
+
+  /// 録音をライブラリに保存し、そのIDを返す。
+  Future<String> addClip(String title, int seconds, Uint8List audio);
+
+  /// 録音を相手に送る（相手の「声N件」も増やす）。
+  Future<void> sendVoice(String memberId, String clipId);
+
+  Future<void> setGroupClip(String clipId);
+}
+
+/// 自分あてに届いた声。
+class RemoteVoice {
+  const RemoteVoice({required this.from, required this.clipId, required this.at});
+
+  final String from;
+  final String clipId;
+  final DateTime at;
 }

@@ -6,14 +6,38 @@ import '../theme.dart';
 import '../widgets/common.dart';
 
 /// アラーム鳴動中。届いた声（なければグループの目覚まし音）が鳴る。
-class AlarmScreen extends StatelessWidget {
+class AlarmScreen extends StatefulWidget {
   const AlarmScreen({super.key});
+
+  @override
+  State<AlarmScreen> createState() => _AlarmScreenState();
+}
+
+class _AlarmScreenState extends State<AlarmScreen> {
+  late final AppState _state = AppScope.of(context);
+  bool _played = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 開いたら一度だけ声を鳴らす（ブラウザでも、画面を開いたタップの直後なので再生できる）。
+    if (!_played) {
+      _played = true;
+      _state.playClip(_state.alarmVoice.clip);
+    }
+  }
+
+  @override
+  void dispose() {
+    _state.voice.stopPlayback();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    // 起きている人の声を優先して鳴らす想定。いまは表示だけ。
-    final sender = state.others.where((m) => m.status == WakeStatus.awake).firstOrNull ?? state.others.firstOrNull;
+    final alarm = state.alarmVoice;
+    final sender = alarm.from;
     return Scaffold(
       backgroundColor: AppColors.alarmBg,
       body: SafeArea(
@@ -45,17 +69,29 @@ class AlarmScreen extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                sender == null ? 'グループの目覚まし音が鳴っています' : '${sender.name}さんの声が鳴っています',
+                                sender == null ? 'グループの目覚まし音「${alarm.clip.title}」' : '${sender.name}さんの声が鳴っています',
                                 style: const TextStyle(fontWeight: FontWeight.w700),
                               ),
-                              const Text('0:08', style: TextStyle(color: AppColors.alarmMuted, fontSize: 12)),
+                              Text(
+                                alarm.clip.playable ? alarm.clip.lengthLabel : '${alarm.clip.lengthLabel} · 見本（音なし）',
+                                style: const TextStyle(color: AppColors.alarmMuted, fontSize: 12),
+                              ),
                             ],
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 14),
-                    const Waveform(barWidth: 5, maxHeight: 40),
+                    Row(
+                      children: [
+                        const Expanded(child: Waveform(barWidth: 5, maxHeight: 40)),
+                        IconButton(
+                          tooltip: 'もう一度鳴らす',
+                          onPressed: () => state.playClip(alarm.clip),
+                          icon: const Icon(Icons.replay, color: AppColors.accent),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),

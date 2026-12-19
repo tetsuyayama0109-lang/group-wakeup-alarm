@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 
 /// 起床ステータス。
@@ -30,12 +32,31 @@ class Member {
 
 /// 録音ライブラリの1件。
 class VoiceClip {
-  VoiceClip({required this.id, required this.title, required this.seconds, required this.by});
+  VoiceClip({
+    required this.id,
+    required this.title,
+    required this.seconds,
+    required this.by,
+    this.audio,
+    this.ownerId,
+    this.remote = false,
+  });
 
   final String id;
   final String title;
   final int seconds;
   final String by;
+
+  /// 録音した声（WAV）。見本の声は null で、再生できない。
+  final Uint8List? audio;
+
+  /// 録音した人。見本の声は null。
+  final String? ownerId;
+
+  /// サーバーから届いたもの。
+  final bool remote;
+
+  bool get playable => audio != null;
 
   String get lengthLabel => '0:${seconds.toString().padLeft(2, '0')}';
 }

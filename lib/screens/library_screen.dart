@@ -53,7 +53,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     children: [
                       IconButton.filledTonal(
                         tooltip: '${c.title}を再生',
-                        onPressed: () => setState(() => _playing = _playing == c.id ? null : c.id),
+                        onPressed: () {
+                          if (_playing == c.id) {
+                            state.voice.stopPlayback();
+                            setState(() => _playing = null);
+                          } else if (state.playClip(c)) {
+                            setState(() => _playing = c.id);
+                          } else {
+                            showToast(context, 'これは見本なので音はありません。新しく録音してみてください');
+                          }
+                        },
                         icon: Icon(_playing == c.id ? Icons.pause : Icons.play_arrow, color: AppColors.accent),
                         style: IconButton.styleFrom(backgroundColor: AppColors.avatar, minimumSize: const Size(44, 44)),
                       ),
@@ -124,18 +133,23 @@ class NewRecordingSheet extends StatefulWidget {
 
 class _NewRecordingSheetState extends State<NewRecordingSheet> {
   final _title = TextEditingController();
-  RecorderPhase _phase = RecorderPhase.idle;
+  late final RecorderController _rec = RecorderController(AppScope.of(context).voice);
 
   @override
   void dispose() {
     _title.dispose();
+    _rec.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final done = _phase == RecorderPhase.done;
+    return ListenableBuilder(listenable: _rec, builder: (context, _) => _build(context, state));
+  }
+
+  Widget _build(BuildContext context, AppState state) {
+    final done = _rec.phase == RecorderPhase.done;
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
@@ -151,22 +165,21 @@ class _NewRecordingSheetState extends State<NewRecordingSheet> {
             decoration: const InputDecoration(labelText: 'タイトル（例：おはよう！起きて〜）', border: OutlineInputBorder()),
           ),
           const SizedBox(height: 20),
-          Center(
-            child: VoiceRecorder(size: 120, phase: _phase, onToggle: () => setState(() => _phase = nextPhase(_phase))),
-          ),
+          Center(child: VoiceRecorder(size: 120, controller: _rec)),
           const SizedBox(height: 20),
           Row(
             children: [
-              OutlinedButton(
-                onPressed: done ? () => setState(() => _phase = RecorderPhase.idle) : null,
-                child: const Text('録り直す'),
-              ),
+              OutlinedButton(onPressed: done ? _rec.reset : null, child: const Text('録り直す')),
               const SizedBox(width: 10),
               Expanded(
                 child: FilledButton(
                   onPressed: done
                       ? () {
-                          final clip = state.saveRecording(title: _title.text);
+                          final clip = state.saveRecording(
+                            title: _title.text,
+                            audio: _rec.audio,
+                            seconds: _rec.seconds,
+                          );
                           Navigator.of(context).pop();
                           showToast(context, '「${clip.title}」をライブラリに保存しました');
                         }

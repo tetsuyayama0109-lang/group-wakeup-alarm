@@ -17,7 +17,13 @@ class RecordScreen extends StatefulWidget {
 
 class _RecordScreenState extends State<RecordScreen> {
   int _tab = 0;
-  RecorderPhase _rec = RecorderPhase.idle;
+  late final RecorderController _rec = RecorderController(AppScope.of(context).voice);
+
+  @override
+  void dispose() {
+    _rec.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -51,29 +57,28 @@ class _RecordScreenState extends State<RecordScreen> {
                   style: TextStyle(color: AppColors.muted, fontSize: 13, height: 1.6),
                 ),
                 Expanded(
-                  child: Center(
-                    child: VoiceRecorder(phase: _rec, onToggle: () => setState(() => _rec = nextPhase(_rec))),
-                  ),
+                  child: Center(child: VoiceRecorder(controller: _rec)),
                 ),
-                if (_rec == RecorderPhase.done)
-                  Row(
-                    children: [
-                      OutlinedButton(
-                        onPressed: () => setState(() => _rec = RecorderPhase.idle),
-                        child: const Text('録り直す'),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: () {
-                            state.sendNewRecording(target.id);
-                            done('${target.name}さんに声を送りました。ライブラリにも保存しました');
-                          },
-                          child: const Text('送信する'),
+                ListenableBuilder(
+                  listenable: _rec,
+                  builder: (context, _) => _rec.phase != RecorderPhase.done
+                      ? const SizedBox.shrink()
+                      : Row(
+                          children: [
+                            OutlinedButton(onPressed: _rec.reset, child: const Text('録り直す')),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: FilledButton(
+                                onPressed: () {
+                                  state.sendNewRecording(target.id, audio: _rec.audio, seconds: _rec.seconds);
+                                  done('${target.name}さんに声を送りました。ライブラリにも保存しました');
+                                },
+                                child: const Text('送信する'),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
+                ),
               ] else
                 Expanded(
                   child: ListView.separated(

@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -12,6 +13,9 @@ import 'group_backend.dart';
 ///   groups/{groupId}                 { name, inviteCode, memberIds[], createdAt }
 ///   groups/{groupId}/members/{uid}   { name, plannedMinute, wokeAt, voicesReceived }
 ///   groups/{groupId}/messages/{id}   { kind, text, from, createdAt }
+///   groups/{groupId}/clips/{id}      { title, seconds, ownerId, audio(WAV), createdAt }
+///   groups/{groupId}/voices/{id}     { to, from, clipId, createdAt }
+///   groups/{groupId}.groupClipId     グループの目覚まし音
 class FirestoreBackend implements GroupBackend {
   FirestoreBackend._(this._db, this.uid, this.groupId, this.groupName, this.inviteCode);
 
@@ -163,4 +167,69 @@ class FirestoreBackend implements GroupBackend {
   @override
   Future<void> addVoiceTo(String memberId) =>
       _group.collection('members').doc(memberId).update({'voicesReceived': FieldValue.increment(1)});
+
+  @override
+  Stream<List<VoiceClip>> clips() => _group
+      .collection('clips')
+      .orderBy('createdAt')
+      .snapshots()
+      .map(
+        (snap) => [
+          for (final d in snap.docs)
+            VoiceClip(
+              id: d.id,
+              title: d['title'] as String,
+              seconds: d['seconds'] as int,
+              by: '',
+              audio: (d.data()['audio'] as Blob?)?.bytes,
+              ownerId: d['ownerId'] as String,
+              remote: true,
+            ),
+        ],
+      );
+
+  @override
+  Stream<String?> groupClipId() => _group.snapshots().map((d) => d.data()?['groupClipId'] as String?);
+
+  @override
+  Stream<List<RemoteVoice>> voicesToMe() =>
+      _group.collection('voices').where('to', isEqualTo: uid).snapshots().map((snap) {
+        final now = DateTime.now();
+        final today = DateTime(now.year, now.month, now.day);
+        final list = [
+          for (final d in snap.docs)
+            RemoteVoice(
+              from: d['from'] as String,
+              clipId: d['clipId'] as String,
+              at: (d.data()['createdAt'] as Timestamp?)?.toDate() ?? now,
+            ),
+        ]..removeWhere((v) => v.at.isBefore(today));
+        return list..sort((a, b) => b.at.compareTo(a.at));
+      });
+
+  @override
+  Future<String> addClip(String title, int seconds, Uint8List audio) async {
+    final doc = await _group.collection('clips').add({
+      'title': title,
+      'seconds': seconds,
+      'ownerId': uid,
+      'audio': Blob(audio),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    return doc.id;
+  }
+
+  @override
+  Future<void> sendVoice(String memberId, String clipId) async {
+    await _group.collection('voices').add({
+      'to': memberId,
+      'from': uid,
+      'clipId': clipId,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    await addVoiceTo(memberId);
+  }
+
+  @override
+  Future<void> setGroupClip(String clipId) => _group.update({'groupClipId': clipId});
 }
