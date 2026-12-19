@@ -1,0 +1,166 @@
+import 'dart:math';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
+import '../state/models.dart';
+import 'group_backend.dart';
+
+/// Firestoreのデータの形:
+///   users/{uid}                      { name, groupId }
+///   inviteCodes/{code}               { groupId }
+///   groups/{groupId}                 { name, inviteCode, memberIds[], createdAt }
+///   groups/{groupId}/members/{uid}   { name, plannedMinute, wokeAt, voicesReceived }
+///   groups/{groupId}/messages/{id}   { kind, text, from, createdAt }
+class FirestoreBackend implements GroupBackend {
+  FirestoreBackend._(this._db, this.uid, this.groupId, this.groupName, this.inviteCode);
+
+  final FirebaseFirestore _db;
+  @override
+  final String uid;
+  @override
+  final String groupId;
+  @override
+  final String groupName;
+  @override
+  final String inviteCode;
+
+  DocumentReference<Map<String, dynamic>> get _group => _db.collection('groups').doc(groupId);
+
+  /// 匿名でログインし、すでにグループに入っていればそのバックエンドを返す。
+  static Future<({String uid, FirestoreBackend? backend})> restore() async {
+    final auth = FirebaseAuth.instance;
+    final user = auth.currentUser ?? (await auth.signInAnonymously()).user!;
+    final db = FirebaseFirestore.instance;
+    final userDoc = await db.collection('users').doc(user.uid).get();
+    final groupId = userDoc.data()?['groupId'] as String?;
+    if (groupId == null) return (uid: user.uid, backend: null);
+    final group = await db.collection('groups').doc(groupId).get();
+    if (!group.exists) return (uid: user.uid, backend: null);
+    return (
+      uid: user.uid,
+      backend: FirestoreBackend._(db, user.uid, groupId, group['name'] as String, group['inviteCode'] as String),
+    );
+  }
+
+  /// 新しいグループを作って入る。
+  static Future<FirestoreBackend> createGroup({
+    required String uid,
+    required String groupName,
+    required String myName,
+    required int plannedMinute,
+  }) async {
+    final db = FirebaseFirestore.instance;
+    final group = db.collection('groups').doc();
+    final code = await _freeInviteCode(db);
+    final batch = db.batch()
+      ..set(group, {
+        'name': groupName,
+        'inviteCode': code,
+        'memberIds': [uid],
+        'createdAt': FieldValue.serverTimestamp(),
+      })
+      ..set(db.collection('inviteCodes').doc(code), {'groupId': group.id})
+      ..set(group.collection('members').doc(uid), _memberData(myName, plannedMinute))
+      ..set(db.collection('users').doc(uid), {'name': myName, 'groupId': group.id});
+    await batch.commit();
+    return FirestoreBackend._(db, uid, group.id, groupName, code);
+  }
+
+  /// 招待コードでグループに入る。コードが無ければ null。
+  static Future<FirestoreBackend?> joinGroup({
+    required String uid,
+    required String code,
+    required String myName,
+    required int plannedMinute,
+  }) async {
+    final db = FirebaseFirestore.instance;
+    final normalized = code.trim().toUpperCase();
+    final invite = await db.collection('inviteCodes').doc(normalized).get();
+    final groupId = invite.data()?['groupId'] as String?;
+    if (groupId == null) return null;
+    final group = db.collection('groups').doc(groupId);
+    // 先にメンバー一覧へ自分を足す。ルールで「自分だけを足す」更新だけ許している。
+    await group.update({
+      'memberIds': FieldValue.arrayUnion([uid]),
+    });
+    final batch = db.batch()
+      ..set(group.collection('members').doc(uid), _memberData(myName, plannedMinute))
+      ..set(db.collection('users').doc(uid), {'name': myName, 'groupId': groupId});
+    await batch.commit();
+    final snap = await group.get();
+    return FirestoreBackend._(db, uid, groupId, snap['name'] as String, normalized);
+  }
+
+  static Map<String, dynamic> _memberData(String name, int plannedMinute) => {
+    'name': name,
+    'plannedMinute': plannedMinute,
+    'wokeAt': null,
+    'voicesReceived': 0,
+  };
+
+  static Future<String> _freeInviteCode(FirebaseFirestore db) async {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 見間違えやすい O/0/I/1 は使わない
+    final rand = Random.secure();
+    for (var i = 0; i < 10; i++) {
+      final code = List.generate(6, (_) => chars[rand.nextInt(chars.length)]).join();
+      final doc = await db.collection('inviteCodes').doc(code).get();
+      if (!doc.exists) return code;
+    }
+    throw StateError('招待コードを作れませんでした');
+  }
+
+  @override
+  Stream<List<RemoteMember>> members() => _group
+      .collection('members')
+      .snapshots()
+      .map(
+        (snap) => [
+          for (final d in snap.docs)
+            RemoteMember(
+              id: d.id,
+              name: d['name'] as String,
+              plannedMinute: d['plannedMinute'] as int,
+              wokeAt: (d.data()['wokeAt'] as Timestamp?)?.toDate(),
+              voicesReceived: (d.data()['voicesReceived'] as int?) ?? 0,
+            ),
+        ],
+      );
+
+  @override
+  Stream<List<ChatMessage>> messages() => _group
+      .collection('messages')
+      .orderBy('createdAt')
+      .limitToLast(200)
+      .snapshots()
+      .map(
+        (snap) => [
+          for (final d in snap.docs)
+            () {
+              final at = (d.data()['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now();
+              return ChatMessage(
+                kind: ChatKind.values.byName(d['kind'] as String),
+                text: d['text'] as String,
+                from: d.data()['from'] as String?,
+                minute: at.hour * 60 + at.minute,
+              );
+            }(),
+        ],
+      );
+
+  @override
+  Future<void> markAwake(DateTime at) =>
+      _group.collection('members').doc(uid).update({'wokeAt': Timestamp.fromDate(at)});
+
+  @override
+  Future<void> addMessage(ChatKind kind, String text) => _group.collection('messages').add({
+    'kind': kind.name,
+    'text': text,
+    'from': uid,
+    'createdAt': FieldValue.serverTimestamp(),
+  });
+
+  @override
+  Future<void> addVoiceTo(String memberId) =>
+      _group.collection('members').doc(memberId).update({'voicesReceived': FieldValue.increment(1)});
+}

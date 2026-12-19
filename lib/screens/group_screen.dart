@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
@@ -39,6 +40,24 @@ class GroupScreen extends StatelessWidget {
                         style: const TextStyle(color: AppColors.muted, fontSize: 13),
                       ),
                       const Text('今朝のみんな', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
+                      if (state.inviteCode != null)
+                        InkWell(
+                          onTap: () {
+                            Clipboard.setData(ClipboardData(text: state.inviteCode!));
+                            showToast(context, '招待コードをコピーしました。友だちに送ってください');
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Text(
+                              '招待コード ${state.inviteCode}（タップでコピー）',
+                              style: const TextStyle(
+                                color: AppColors.accent,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -67,7 +86,7 @@ class GroupScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            _MemberCard(member: state.me),
+            if (state.hasMe) _MemberCard(member: state.me) else const Center(child: CircularProgressIndicator()),
             for (final m in state.others) ...[
               const SizedBox(height: 8),
               _MemberCard(
@@ -91,7 +110,9 @@ class GroupScreen extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: () => open(const IncomingCallScreen(callerId: 'yuto')),
+                    onPressed: state.others.isEmpty
+                        ? null
+                        : () => open(IncomingCallScreen(callerId: state.others.first.id)),
                     child: const Text('着信画面'),
                   ),
                 ),

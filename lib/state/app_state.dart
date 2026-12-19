@@ -1,16 +1,40 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
+import '../data/group_backend.dart';
 import 'models.dart';
 
-/// アプリ全体の状態。いまは仮データで動き、あとでFirebaseにつなぐ。
+/// アプリ全体の状態。
+///
+/// [AppState.new] は仮データのデモ。[AppState.live] はサーバー（Firestore など）と同期する。
+/// 録音ライブラリと「せかいの朝クラブ」はまだ端末内の仮データ。
 class AppState extends ChangeNotifier {
-  AppState({DateTime? now}) : now = now ?? DateTime(2026, 12, 20, 7, 12) {
+  AppState({DateTime? now}) : _fixedNow = now ?? DateTime(2026, 12, 20, 7, 12), backend = null, myId = 'me' {
     _seed();
   }
 
-  final DateTime now;
-  static const meId = 'me';
-  final String groupName = '朝活チーム';
+  AppState.live(GroupBackend server, {DateTime? now})
+    : _fixedNow = now,
+      backend = server,
+      myId = server.uid,
+      groupName = server.groupName {
+    _seedLocal();
+    _subs.add(server.members().listen(_onMembers));
+    _subs.add(server.messages().listen(_onMessages));
+  }
+
+  final DateTime? _fixedNow;
+  final GroupBackend? backend;
+  final String myId;
+  String groupName = '朝活チーム';
+  final List<StreamSubscription<Object?>> _subs = [];
+
+  /// 同期中にサーバーから届いた最後のエラー。
+  Object? lastError;
+
+  DateTime get now => _fixedNow ?? DateTime.now();
+  String? get inviteCode => backend?.inviteCode;
 
   final List<Member> members = [];
   final List<VoiceClip> clips = [];
@@ -25,22 +49,70 @@ class AppState extends ChangeNotifier {
   int _clipSeq = 0;
 
   int get nowMinute => now.hour * 60 + now.minute;
-  Member get me => members.firstWhere((m) => m.id == meId);
-  List<Member> get others => members.where((m) => m.id != meId).toList();
+  bool get hasMe => members.any((m) => m.id == myId);
+  Member get me => members.firstWhere((m) => m.id == myId);
+  List<Member> get others => members.where((m) => m.id != myId).toList();
   VoiceClip get groupClip => clips.firstWhere((c) => c.id == groupClipId);
   int get awakeCount => members.where((m) => m.status == WakeStatus.awake).length;
 
   Member member(String id) => members.firstWhere((m) => m.id == id);
   VoiceClip clip(String id) => clips.firstWhere((c) => c.id == id);
 
-  void _seed() {
-    members.addAll([
-      Member(id: meId, name: 'あなた', plannedMinute: 430, status: WakeStatus.sleeping),
-      Member(id: 'yuto', name: 'ゆうと', plannedMinute: 390, status: WakeStatus.awake, wokeMinute: 388),
-      Member(id: 'saki', name: 'さき', plannedMinute: 420, status: WakeStatus.sleeping),
-      Member(id: 'ken', name: 'けん', plannedMinute: 420, status: WakeStatus.sleeping),
-      Member(id: 'mio', name: 'みお', plannedMinute: 465),
-    ]);
+  @override
+  void dispose() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    super.dispose();
+  }
+
+  // ---- サーバーとの同期 ----
+
+  void _onMembers(List<RemoteMember> remote) {
+    final today = DateTime(now.year, now.month, now.day);
+    members
+      ..clear()
+      ..addAll([
+        for (final r in remote)
+          () {
+            final woke = r.wokeAt != null && !r.wokeAt!.isBefore(today) ? r.wokeAt! : null;
+            final wokeMinute = woke == null ? null : woke.hour * 60 + woke.minute;
+            if (r.id == myId) _remoteMyName = r.name;
+            return Member(
+              id: r.id,
+              name: r.id == myId ? 'あなた' : r.name,
+              plannedMinute: r.plannedMinute,
+              wokeMinute: wokeMinute,
+              voicesReceived: r.voicesReceived,
+              status: wokeMinute != null
+                  ? WakeStatus.awake
+                  : (nowMinute >= r.plannedMinute ? WakeStatus.sleeping : WakeStatus.beforeAlarm),
+            );
+          }(),
+      ]);
+    // 自分を先頭に
+    members.sort((a, b) => a.id == myId ? -1 : (b.id == myId ? 1 : 0));
+    notifyListeners();
+  }
+
+  void _onMessages(List<ChatMessage> remote) {
+    chat
+      ..clear()
+      ..addAll(remote);
+    notifyListeners();
+  }
+
+  void _send(Future<void> Function(GroupBackend b) call) {
+    final b = backend;
+    if (b == null) return;
+    call(b).catchError((Object e) {
+      lastError = e;
+      notifyListeners();
+    });
+  }
+
+  /// サーバーとつながっていなくても使う端末内のデータ。
+  void _seedLocal() {
     clips.addAll([
       VoiceClip(id: 'c1', title: 'おはよう！起きて〜', seconds: 6, by: 'あなた'),
       VoiceClip(id: 'c2', title: '遅刻するぞー！', seconds: 8, by: 'あなた'),
@@ -48,18 +120,29 @@ class AppState extends ChangeNotifier {
     ]);
     _clipSeq = clips.length;
     groupClipId = 'c1';
-    chat.addAll([
-      ChatMessage(kind: ChatKind.text, from: 'saki', text: '明日7時ね、起こしてー', minute: 23 * 60 + 40),
-      ChatMessage(kind: ChatKind.text, from: meId, text: 'まかせて', minute: 23 * 60 + 41),
-      ChatMessage(kind: ChatKind.system, text: 'ゆうとさんが6:28に起きました（一番乗り）'),
-      ChatMessage(kind: ChatKind.voice, from: 'yuto', text: '0:08', minute: 390),
-      ChatMessage(kind: ChatKind.text, from: 'yuto', text: 'みんなおはよう！さきとけんまだ寝てる？', minute: 391),
-    ]);
     _worldVoices.addAll([
       WorldVoice(id: 'w1', name: 'Ana', country: 'ブラジル', minuteInHour: 6, seconds: 7, caption: '「おはよう！今日もいい一日にしよう」'),
       WorldVoice(id: 'w2', name: 'Jonas', country: 'ドイツ', minuteInHour: 22, seconds: 5, caption: '「起きて！コーヒーが待ってるよ」'),
       WorldVoice(id: 'w3', name: 'Mei', country: '台湾', minuteInHour: 41, seconds: 9, caption: '「おはよう、一緒にがんばろう」'),
       WorldVoice(id: 'w4', name: 'Liam', country: 'カナダ', minuteInHour: 48, seconds: 6, caption: '「グッドモーニング！」'),
+    ]);
+  }
+
+  void _seed() {
+    members.addAll([
+      Member(id: myId, name: 'あなた', plannedMinute: 430, status: WakeStatus.sleeping),
+      Member(id: 'yuto', name: 'ゆうと', plannedMinute: 390, status: WakeStatus.awake, wokeMinute: 388),
+      Member(id: 'saki', name: 'さき', plannedMinute: 420, status: WakeStatus.sleeping),
+      Member(id: 'ken', name: 'けん', plannedMinute: 420, status: WakeStatus.sleeping),
+      Member(id: 'mio', name: 'みお', plannedMinute: 465),
+    ]);
+    _seedLocal();
+    chat.addAll([
+      ChatMessage(kind: ChatKind.text, from: 'saki', text: '明日7時ね、起こしてー', minute: 23 * 60 + 40),
+      ChatMessage(kind: ChatKind.text, from: myId, text: 'まかせて', minute: 23 * 60 + 41),
+      ChatMessage(kind: ChatKind.system, text: 'ゆうとさんが6:28に起きました（一番乗り）'),
+      ChatMessage(kind: ChatKind.voice, from: 'yuto', text: '0:08', minute: 390),
+      ChatMessage(kind: ChatKind.text, from: 'yuto', text: 'みんなおはよう！さきとけんまだ寝てる？', minute: 391),
     ]);
   }
 
@@ -92,6 +175,7 @@ class AppState extends ChangeNotifier {
 
   void _deliver(Member target, VoiceClip clip) {
     target.voicesReceived++;
+    _send((b) => b.addVoiceTo(target.id));
     notifyListeners();
   }
 
@@ -107,13 +191,19 @@ class AppState extends ChangeNotifier {
     me
       ..status = WakeStatus.awake
       ..wokeMinute = nowMinute;
-    chat.add(ChatMessage(kind: ChatKind.system, text: '${me.name}が${formatMinute(nowMinute)}に起きました'));
+    final text = '$_meLabelが${formatMinute(nowMinute)}に起きました';
+    if (backend == null) {
+      chat.add(ChatMessage(kind: ChatKind.system, text: text));
+    } else {
+      final at = now;
+      _send((b) => b.markAwake(at));
+      _send((b) => b.addMessage(ChatKind.system, text));
+    }
     notifyListeners();
   }
 
   void snooze() {
-    chat.add(ChatMessage(kind: ChatKind.system, text: '${me.name}が「あと5分」を押しました'));
-    notifyListeners();
+    _addMessage(ChatKind.system, '$_meLabelが「あと5分」を押しました');
   }
 
   // ---- 記録 ----
@@ -173,16 +263,24 @@ class AppState extends ChangeNotifier {
   void sendChatText(String text) {
     final t = text.trim();
     if (t.isEmpty) return;
-    chat.add(ChatMessage(kind: ChatKind.text, from: meId, text: t, minute: nowMinute));
+    _addMessage(ChatKind.text, t);
+  }
+
+  void sendChatVoice({int seconds = 5}) => _addMessage(ChatKind.voice, '0:${seconds.toString().padLeft(2, '0')}');
+
+  /// デモでは手元に足し、同期中はサーバーに送る（届いたものが一覧に反映される）。
+  void _addMessage(ChatKind kind, String text) {
+    if (backend == null) {
+      chat.add(ChatMessage(kind: kind, from: kind == ChatKind.system ? null : myId, text: text, minute: nowMinute));
+    } else {
+      _send((b) => b.addMessage(kind, text));
+    }
     notifyListeners();
   }
 
-  void sendChatVoice({int seconds = 5}) {
-    chat.add(
-      ChatMessage(kind: ChatKind.voice, from: meId, text: '0:${seconds.toString().padLeft(2, '0')}', minute: nowMinute),
-    );
-    notifyListeners();
-  }
+  /// チャットのお知らせに使う自分の呼び名。
+  String get _meLabel => backend == null ? 'あなた' : '${_remoteMyName ?? 'メンバー'}さん';
+  String? _remoteMyName;
 
   // ---- せかいの朝クラブ ----
 

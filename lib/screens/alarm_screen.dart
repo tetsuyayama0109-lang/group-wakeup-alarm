@@ -12,6 +12,8 @@ class AlarmScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+    // 起きている人の声を優先して鳴らす想定。いまは表示だけ。
+    final sender = state.others.where((m) => m.status == WakeStatus.awake).firstOrNull ?? state.others.firstOrNull;
     return Scaffold(
       backgroundColor: AppColors.alarmBg,
       body: SafeArea(
@@ -20,7 +22,7 @@ class AlarmScreen extends StatelessWidget {
           child: Column(
             children: [
               Text(
-                'アラーム · ${formatMinute(state.me.plannedMinute)}',
+                state.hasMe ? 'アラーム · ${formatMinute(state.me.plannedMinute)}' : 'アラーム',
                 style: const TextStyle(color: AppColors.alarmMuted, fontSize: 15),
               ),
               Text(
@@ -31,26 +33,29 @@ class AlarmScreen extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(color: AppColors.alarmCard, borderRadius: BorderRadius.circular(20)),
-                child: const Column(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        Avatar('ゆ', highlight: true),
-                        SizedBox(width: 12),
+                        Avatar(sender?.initial ?? '♪', highlight: true),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('ゆうとさんの声が鳴っています', style: TextStyle(fontWeight: FontWeight.w700)),
-                              Text('0:08', style: TextStyle(color: AppColors.alarmMuted, fontSize: 12)),
+                              Text(
+                                sender == null ? 'グループの目覚まし音が鳴っています' : '${sender.name}さんの声が鳴っています',
+                                style: const TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                              const Text('0:08', style: TextStyle(color: AppColors.alarmMuted, fontSize: 12)),
                             ],
                           ),
                         ),
                       ],
                     ),
-                    SizedBox(height: 14),
-                    Waveform(barWidth: 5, maxHeight: 40),
+                    const SizedBox(height: 14),
+                    const Waveform(barWidth: 5, maxHeight: 40),
                   ],
                 ),
               ),
