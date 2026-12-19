@@ -4,6 +4,7 @@ import '../state/app_state.dart';
 import '../state/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/recorder.dart';
 
 /// 録音ライブラリ：グループの目覚まし音に設定したり、個人に送ったりする。
 class LibraryScreen extends StatefulWidget {
@@ -23,8 +24,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
       appBar: AppBar(
         title: const Text('録音ライブラリ', style: TextStyle(fontWeight: FontWeight.w900)),
       ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: AppColors.background,
+          builder: (_) => AppScope(state: state, child: const NewRecordingSheet()),
+        ),
+        backgroundColor: AppColors.accent,
+        foregroundColor: AppColors.onAccent,
+        icon: const Icon(Icons.mic_none),
+        label: const Text('新しく録音', style: TextStyle(fontWeight: FontWeight.w700)),
+      ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 96),
         children: [
           const Text(
             '録りためた声を、グループの目覚まし音にしたり、特定の人に送ったりできます。個人あての声がない朝は、グループの音が鳴ります。',
@@ -95,6 +108,74 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// ライブラリ画面から録音して保存するシート。
+class NewRecordingSheet extends StatefulWidget {
+  const NewRecordingSheet({super.key});
+
+  @override
+  State<NewRecordingSheet> createState() => _NewRecordingSheetState();
+}
+
+class _NewRecordingSheetState extends State<NewRecordingSheet> {
+  final _title = TextEditingController();
+  RecorderPhase _phase = RecorderPhase.idle;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final done = _phase == RecorderPhase.done;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('ライブラリに録音', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 4),
+          const Text('保存した声は、あとでグループの音にしたり個人に送ったりできます。', style: TextStyle(color: AppColors.muted, fontSize: 13)),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _title,
+            decoration: const InputDecoration(labelText: 'タイトル（例：おはよう！起きて〜）', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 20),
+          Center(
+            child: VoiceRecorder(size: 120, phase: _phase, onToggle: () => setState(() => _phase = nextPhase(_phase))),
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              OutlinedButton(
+                onPressed: done ? () => setState(() => _phase = RecorderPhase.idle) : null,
+                child: const Text('録り直す'),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  onPressed: done
+                      ? () {
+                          final clip = state.saveRecording(title: _title.text);
+                          Navigator.of(context).pop();
+                          showToast(context, '「${clip.title}」をライブラリに保存しました');
+                        }
+                      : null,
+                  child: const Text('保存する'),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );

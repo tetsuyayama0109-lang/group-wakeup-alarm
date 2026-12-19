@@ -1,6 +1,6 @@
 import 'dart:ui' show Size;
 
-import 'package:flutter/widgets.dart' show NavigatorState, Navigator;
+import 'package:flutter/widgets.dart' show EditableText, NavigatorState, Navigator;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:group_wakeup/main.dart';
 import 'package:group_wakeup/state/app_state.dart';
@@ -14,6 +14,15 @@ void main() {
       s.sendNewRecording('saki');
       expect(s.clips.length, before + 1);
       expect(s.member('saki').voicesReceived, 1);
+    });
+
+    test('ライブラリに直接録音を保存できる（タイトル空なら自動の名前）', () {
+      final s = AppState();
+      final n = s.clips.length;
+      expect(s.saveRecording(title: '  起きろ〜  ').title, '起きろ〜');
+      expect(s.saveRecording().title, startsWith('新しい録音'));
+      expect(s.clips.length, n + 2);
+      expect(s.others.every((m) => m.voicesReceived == 0), isTrue);
     });
 
     test('ライブラリの声をグループの音にできる', () {
@@ -81,5 +90,29 @@ void main() {
       tester.state<NavigatorState>(find.byType(Navigator)).pop();
       await tester.pumpAndSettle();
     }
+  });
+
+  testWidgets('ライブラリ画面から録音して保存できる', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final state = AppState();
+    await tester.pumpWidget(GroupWakeupApp(state: state));
+    await tester.tap(find.text('ライブラリ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新しく録音'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(EditableText), 'テスト録音');
+    await tester.tap(find.bySemanticsLabel('録音を開始'));
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('録音を停止'));
+    await tester.pump();
+    await tester.tap(find.text('保存する'));
+    await tester.pumpAndSettle();
+
+    expect(state.clips.last.title, 'テスト録音');
+    expect(find.text('テスト録音'), findsOneWidget);
   });
 }
