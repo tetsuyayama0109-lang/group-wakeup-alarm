@@ -1,0 +1,28 @@
+# mainに入ったら、Web版をビルドしてFirebase Hostingに公開する。
+# 事前に、GitHubの Settings > Secrets and variables > Actions に
+# FIREBASE_SERVICE_ACCOUNT（Firebaseのサービスアカウントの鍵JSON）を登録しておく。
+name: Web版を公開
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.3
+          channel: stable
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build web --release --no-web-resources-cdn
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: group-wakeup
+          channelId: live
