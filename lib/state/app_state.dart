@@ -29,6 +29,10 @@ class AppState extends ChangeNotifier {
       voice = voice ?? DeviceVoiceIO() {
     _seedLocal();
     _subs.add(server.members().listen(_onMembers));
+    // 時刻が進むと「寝坊中」などが変わるので、15秒ごとに見直す。
+    _ticker = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (_lastRemote != null) _onMembers(_lastRemote!);
+    });
     _subs.add(server.messages().listen(_onMessages));
     _subs.add(server.clips().listen(_onClips));
     _subs.add(
@@ -49,6 +53,8 @@ class AppState extends ChangeNotifier {
 
   /// 録音と再生。
   final VoiceIO voice;
+  Timer? _ticker;
+  List<RemoteMember>? _lastRemote;
   List<RemoteVoice> _voicesToMe = const [];
 
   final DateTime? _fixedNow;
@@ -90,12 +96,14 @@ class AppState extends ChangeNotifier {
     for (final s in _subs) {
       s.cancel();
     }
+    _ticker?.cancel();
     super.dispose();
   }
 
   // ---- サーバーとの同期 ----
 
   void _onMembers(List<RemoteMember> remote) {
+    _lastRemote = remote;
     final today = DateTime(now.year, now.month, now.day);
     members
       ..clear()
@@ -269,6 +277,14 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
+  /// アラームの音を1回鳴らす。声がなければ電子音。鳴らした長さ（秒）を返す。
+  int ringOnce() {
+    final c = alarmVoice.clip;
+    if (playClip(c)) return c.seconds;
+    voice.play(alarmBeepWav());
+    return 3;
+  }
+
   /// アラームで鳴らす声：今日自分あてに届いた一番新しい声。なければグループの目覚まし音。
   ({VoiceClip clip, Member? from}) get alarmVoice {
     for (final v in _voicesToMe) {
@@ -281,6 +297,8 @@ class AppState extends ChangeNotifier {
   // ---- 起床 ----
 
   void wakeUp() {
+    _stoppedOn = now;
+    snoozeUntil = null;
     if (me.status == WakeStatus.awake) return;
     me
       ..status = WakeStatus.awake
@@ -296,7 +314,48 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---- アラーム ----
+
+  /// アラームのオン・オフ（この端末だけの設定）。
+  bool alarmOn = true;
+
+  /// 「あと5分」で次に鳴らす時刻（0:00からの分）。
+  int? snoozeUntil;
+
+  /// アラームを止めた日。
+  DateTime? _stoppedOn;
+  bool get alarmStoppedToday {
+    final d = _stoppedOn;
+    return d != null && d.year == now.year && d.month == now.month && d.day == now.day;
+  }
+
+  void setAlarmTime(int minute) {
+    final m = me;
+    m.plannedMinute = minute;
+    if (m.status != WakeStatus.awake) {
+      m.status = nowMinute >= minute ? WakeStatus.sleeping : WakeStatus.beforeAlarm;
+    }
+    snoozeUntil = null;
+    _stoppedOn = null;
+    _send((b) => b.setPlannedMinute(minute));
+    notifyListeners();
+  }
+
+  void setAlarmOn(bool on) {
+    alarmOn = on;
+    notifyListeners();
+  }
+
+  /// いま鳴らすべきか。起床時刻（または「あと5分」の時刻）から2時間のあいだだけ鳴る。
+  bool get alarmDue {
+    if (!alarmOn || !hasMe || alarmStoppedToday || me.status == WakeStatus.awake) return false;
+    final at = snoozeUntil ?? me.plannedMinute;
+    final diff = (nowMinute - at) % (24 * 60);
+    return diff >= 0 && diff < 120;
+  }
+
   void snooze() {
+    snoozeUntil = nowMinute + 5;
     _addMessage(ChatKind.system, '$_meLabelが「あと5分」を押しました');
   }
 

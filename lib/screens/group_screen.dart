@@ -12,6 +12,7 @@ import 'home_shell.dart';
 import 'incoming_call_screen.dart';
 import 'library_screen.dart';
 import 'record_screen.dart';
+import 'sleep_screen.dart';
 import 'records_screen.dart';
 import 'world_screen.dart';
 
@@ -89,7 +90,9 @@ class GroupScreen extends StatelessWidget {
                 late: late,
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
+            if (state.hasMe) _AlarmCard(onSleep: () => open(const SleepScreen())),
+            const SizedBox(height: 10),
             Row(
               children: [
                 _NavTile(
@@ -282,6 +285,95 @@ class _MemberCard extends StatelessWidget {
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 自分のアラーム：時刻の変更、オン・オフ、おやすみモード。
+class _AlarmCard extends StatelessWidget {
+  const _AlarmCard({required this.onSleep});
+
+  final VoidCallback onSleep;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final minute = state.me.plannedMinute;
+
+    Future<void> pick() async {
+      final t = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay(hour: minute ~/ 60, minute: minute % 60),
+        helpText: '起きる時刻',
+        builder: (context, child) =>
+            MediaQuery(data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true), child: child!),
+      );
+      if (t == null) return;
+      state.setAlarmTime(t.hour * 60 + t.minute);
+      if (context.mounted) showToast(context, 'アラームを${formatMinute(t.hour * 60 + t.minute)}にしました。みんなにも表示されます');
+    }
+
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.alarm, color: AppColors.accent),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  label: 'アラームの時刻を変える',
+                  child: InkWell(
+                    onTap: pick,
+                    borderRadius: BorderRadius.circular(10),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('アラーム', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                          Row(
+                            children: [
+                              Text(
+                                formatMinute(minute),
+                                style: TextStyle(
+                                  fontFamily: numberFont,
+                                  fontSize: 30,
+                                  height: 1.1,
+                                  color: state.alarmOn ? AppColors.text : AppColors.muted,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Icon(Icons.edit, size: 16, color: AppColors.muted),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Switch(
+                value: state.alarmOn,
+                onChanged: state.setAlarmOn,
+                activeThumbColor: AppColors.onAccent,
+                activeTrackColor: AppColors.accent,
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: state.alarmOn ? onSleep : null,
+              icon: const Icon(Icons.bedtime_outlined, size: 18),
+              label: const Text('おやすみモードにする'),
+            ),
+          ),
         ],
       ),
     );

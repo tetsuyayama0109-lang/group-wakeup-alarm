@@ -133,4 +133,28 @@ void main() {
     expect(String.fromCharCodes(wav.sublist(8, 12)), 'WAVE');
     expect(wavSeconds(wav), 5);
   });
+
+  test('アラームは起きる時刻から鳴り、起きた・オフ・時刻前なら鳴らない', () {
+    final s = AppState(voice: FakeVoiceIO()); // 今は7:12、あなたは7:10起き
+    expect(s.alarmDue, isTrue);
+    s.setAlarmOn(false);
+    expect(s.alarmDue, isFalse);
+    s.setAlarmOn(true);
+    s.setAlarmTime(7 * 60 + 30);
+    expect(s.alarmDue, isFalse);
+    expect(s.me.status, WakeStatus.beforeAlarm);
+    s.setAlarmTime(7 * 60);
+    expect(s.alarmDue, isTrue);
+    s.snooze();
+    expect(s.alarmDue, isFalse);
+    s.wakeUp();
+    expect(s.alarmDue, isFalse);
+  });
+
+  test('声がないときは電子音（3秒）が鳴る', () {
+    final io = FakeVoiceIO();
+    final s = AppState(voice: io);
+    expect(s.ringOnce(), 3);
+    expect(wavSeconds(io.lastPlayed!), 3);
+  });
 }

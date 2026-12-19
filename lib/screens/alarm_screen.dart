@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
@@ -15,20 +17,28 @@ class AlarmScreen extends StatefulWidget {
 
 class _AlarmScreenState extends State<AlarmScreen> {
   late final AppState _state = AppScope.of(context);
-  bool _played = false;
+  bool _started = false;
+  Timer? _loop;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // 開いたら一度だけ声を鳴らす（ブラウザでも、画面を開いたタップの直後なので再生できる）。
-    if (!_played) {
-      _played = true;
-      _state.playClip(_state.alarmVoice.clip);
+    if (!_started) {
+      _started = true;
+      _ring();
     }
+  }
+
+  /// 止めるまで、声（なければ電子音）をくり返し鳴らす。
+  void _ring() {
+    if (!mounted) return;
+    final seconds = _state.ringOnce();
+    _loop = Timer(Duration(seconds: seconds + 2), _ring);
   }
 
   @override
   void dispose() {
+    _loop?.cancel();
     _state.voice.stopPlayback();
     super.dispose();
   }
@@ -73,7 +83,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
                                 style: const TextStyle(fontWeight: FontWeight.w700),
                               ),
                               Text(
-                                alarm.clip.playable ? alarm.clip.lengthLabel : '${alarm.clip.lengthLabel} · 見本（音なし）',
+                                alarm.clip.playable ? alarm.clip.lengthLabel : '見本の音なので、電子音が鳴ります',
                                 style: const TextStyle(color: AppColors.alarmMuted, fontSize: 12),
                               ),
                             ],
@@ -87,7 +97,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
                         const Expanded(child: Waveform(barWidth: 5, maxHeight: 40)),
                         IconButton(
                           tooltip: 'もう一度鳴らす',
-                          onPressed: () => state.playClip(alarm.clip),
+                          onPressed: state.ringOnce,
                           icon: const Icon(Icons.replay, color: AppColors.accent),
                         ),
                       ],
