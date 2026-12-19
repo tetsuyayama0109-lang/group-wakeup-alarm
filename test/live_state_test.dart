@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:group_wakeup/audio/native_alarm.dart';
 import 'package:group_wakeup/audio/voice_io.dart';
 import 'package:group_wakeup/data/group_backend.dart';
 import 'package:group_wakeup/state/app_state.dart';
@@ -87,6 +88,20 @@ class FakeBackend implements GroupBackend {
   Stream<bool> worldRulesAgreed() => const Stream.empty();
   @override
   Future<void> agreeWorldRules() async => calls.add('agree');
+}
+
+class FakeNativeAlarm extends NativeAlarm {
+  final calls = <String>[];
+  @override
+  bool get supported => true;
+  @override
+  Future<bool> schedule({required int minute, required String title, Uint8List? wav}) async {
+    calls.add('schedule $minute $title ${wav?.length ?? 0}');
+    return true;
+  }
+
+  @override
+  Future<void> cancel() async => calls.add('cancel');
 }
 
 void main() {
@@ -214,5 +229,34 @@ void main() {
       ),
       ['world 7 てつや おはよう！', 'report p1 x', 'block y', 'wdel p3'],
     );
+  });
+
+  test('iPhoneでは、起きる時刻と届いた声で端末のアラームを入れ直す（変わったときだけ）', () async {
+    final b = FakeBackend();
+    final alarm = FakeNativeAlarm();
+    final s = AppState.live(b, now: now, voice: FakeVoiceIO(), nativeAlarm: alarm);
+    b.membersCtrl.add([
+      const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 430),
+      const RemoteMember(id: 'u2', name: 'さき', plannedMinute: 420),
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    expect(alarm.calls, ['schedule 430 起きる時間です 0']);
+
+    s.setAlarmTime(400);
+    expect(alarm.calls.last, 'schedule 400 起きる時間です 0');
+
+    final wav = wavFromPcm16(Uint8List(100));
+    b.clipsCtrl.add([VoiceClip(id: 'r9', title: '起きて', seconds: 2, by: '', audio: wav, ownerId: 'u2', remote: true)]);
+    b.voicesCtrl.add([RemoteVoice(from: 'u2', clipId: 'r9', at: now)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(alarm.calls.last, 'schedule 400 さきさんの声で起きる時間です ${wav.length}');
+
+    final before = alarm.calls.length;
+    s.wakeUp();
+    expect(alarm.calls.length, before, reason: '同じ内容なら入れ直さない');
+
+    s.setAlarmOn(false);
+    expect(alarm.calls.last, 'cancel');
+    s.dispose();
   });
 }

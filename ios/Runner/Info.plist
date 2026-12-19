@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>起きる時刻に、友だちの声でアラームを鳴らすために使います</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>友だちを起こす声を録音するためにマイクを使います</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

@@ -380,14 +380,21 @@ class _AlarmCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: state.alarmOn ? onSleep : null,
-              icon: const Icon(Icons.bedtime_outlined, size: 18),
-              label: const Text('おやすみモードにする'),
+          // iPhoneアプリでは端末が鳴らすので、おやすみモードはいらない
+          if (state.nativeAlarm?.supported ?? false)
+            Text(
+              state.alarmOn ? '画面を消しても、アプリを閉じても、この時刻に鳴ります' : 'アラームはオフです',
+              style: const TextStyle(color: AppColors.muted, fontSize: 13),
+            )
+          else
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: state.alarmOn ? onSleep : null,
+                icon: const Icon(Icons.bedtime_outlined, size: 18),
+                label: const Text('おやすみモードにする'),
+              ),
             ),
-          ),
         ],
       ),
     );
