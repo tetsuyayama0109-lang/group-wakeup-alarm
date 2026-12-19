@@ -117,7 +117,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
                 child: FilledButton(
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(44, 64),
-                    textStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+                    textStyle: const TextStyle(fontFamily: 'NotoSansJP', fontSize: 20, fontWeight: FontWeight.w900),
                   ),
                   onPressed: () {
                     state.wakeUp();

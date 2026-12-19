@@ -180,7 +180,7 @@ class SegmentTabs extends StatelessWidget {
                     minimumSize: const Size(44, 40),
                     backgroundColor: i == selected ? AppColors.accent : Colors.transparent,
                     foregroundColor: i == selected ? AppColors.onAccent : AppColors.muted,
-                    textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                    textStyle: const TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w700, fontSize: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   child: Text(labels[i]),
