@@ -20,7 +20,7 @@ class Member {
   final String name;
 
   /// 起床予定時刻（0:00からの分）。
-  final int plannedMinute;
+  int plannedMinute;
   WakeStatus status;
 
   /// 起きた時刻（0:00からの分）。まだなら null。

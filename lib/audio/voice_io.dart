@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
@@ -141,4 +142,19 @@ class FakeVoiceIO implements VoiceIO {
 
   @override
   Future<void> stopPlayback() async {}
+}
+
+/// 声がないときに鳴らす電子音（ピピピッ・ピピピッ、約3秒）。
+Uint8List alarmBeepWav() {
+  const rate = voiceSampleRate;
+  final samples = Int16List(rate * 3);
+  for (var i = 0; i < samples.length; i++) {
+    final t = i / rate;
+    final inSecond = t % 1.0;
+    // 1秒の中で 0.1秒鳴って0.05秒休むを3回
+    final slot = inSecond ~/ 0.15;
+    final on = slot < 3 && (inSecond % 0.15) < 0.1;
+    samples[i] = on ? (sin(2 * pi * 880 * t) * 12000).round() : 0;
+  }
+  return wavFromPcm16(samples.buffer.asUint8List());
 }

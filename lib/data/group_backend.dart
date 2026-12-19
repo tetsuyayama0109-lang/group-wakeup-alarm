@@ -49,6 +49,9 @@ abstract class GroupBackend {
   Future<void> sendVoice(String memberId, String clipId);
 
   Future<void> setGroupClip(String clipId);
+
+  /// 自分の起きる時刻を変える。
+  Future<void> setPlannedMinute(int minute);
 }
 
 /// 自分あてに届いた声。

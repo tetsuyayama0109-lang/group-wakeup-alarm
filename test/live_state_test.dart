@@ -54,6 +54,8 @@ class FakeBackend implements GroupBackend {
   Future<void> sendVoice(String memberId, String clipId) async => calls.add('send $memberId $clipId');
   @override
   Future<void> setGroupClip(String clipId) async => calls.add('group $clipId');
+  @override
+  Future<void> setPlannedMinute(int minute) async => calls.add('plan $minute');
 }
 
 void main() {
@@ -117,5 +119,13 @@ void main() {
     expect(s.alarmVoice.from?.name, 'さき');
     s.setGroupClip('r9');
     expect(b.calls, contains('group r9'));
+  });
+
+  test('アラームの時刻を変えるとサーバーにも保存する', () async {
+    final (b, s) = await setup();
+    s.setAlarmTime(400);
+    expect(b.calls, contains('plan 400'));
+    expect(s.me.plannedMinute, 400);
+    s.dispose();
   });
 }

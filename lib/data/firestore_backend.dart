@@ -232,4 +232,7 @@ class FirestoreBackend implements GroupBackend {
 
   @override
   Future<void> setGroupClip(String clipId) => _group.update({'groupClipId': clipId});
+
+  @override
+  Future<void> setPlannedMinute(int minute) => _group.collection('members').doc(uid).update({'plannedMinute': minute});
 }

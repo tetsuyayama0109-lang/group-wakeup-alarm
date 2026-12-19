@@ -133,4 +133,49 @@ void main() {
     expect(String.fromCharCodes(wav.sublist(8, 12)), 'WAVE');
     expect(wavSeconds(wav), 5);
   });
+
+  test('アラームは起きる時刻から鳴り、起きた・オフ・時刻前なら鳴らない', () {
+    final s = AppState(voice: FakeVoiceIO()); // 今は7:12、あなたは7:10起き
+    expect(s.alarmDue, isTrue);
+    s.setAlarmOn(false);
+    expect(s.alarmDue, isFalse);
+    s.setAlarmOn(true);
+    s.setAlarmTime(7 * 60 + 30);
+    expect(s.alarmDue, isFalse);
+    expect(s.me.status, WakeStatus.beforeAlarm);
+    s.setAlarmTime(7 * 60);
+    expect(s.alarmDue, isTrue);
+    s.snooze();
+    expect(s.alarmDue, isFalse);
+    s.wakeUp();
+    expect(s.alarmDue, isFalse);
+  });
+
+  test('声がないときは電子音（3秒）が鳴る', () {
+    final io = FakeVoiceIO();
+    final s = AppState(voice: io);
+    expect(s.ringOnce(), 3);
+    expect(wavSeconds(io.lastPlayed!), 3);
+  });
+
+  testWidgets('おやすみモードが小さい画面でもはみ出さない', (tester) async {
+    tester.view.physicalSize = const Size(750, 1334);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final state = AppState(voice: FakeVoiceIO())..setAlarmOn(false);
+    await tester.pumpWidget(GroupWakeupApp(state: state));
+    state.setAlarmOn(true);
+    state.setAlarmTime(9 * 60);
+    await tester.pump();
+    await tester.scrollUntilVisible(find.text('おやすみモードにする'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('おやすみモードにする'));
+    await tester.pump();
+    await tester.tap(find.text('おやすみモードにする'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('9:00 に鳴ります'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('終わる'));
+    await tester.pumpAndSettle();
+  });
 }
