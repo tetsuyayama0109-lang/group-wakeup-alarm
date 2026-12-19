@@ -154,7 +154,7 @@ class _Bubble extends StatelessWidget {
         ),
       );
     }
-    final mine = message.from == AppState.meId;
+    final mine = message.from == state.myId;
     final bg = mine ? AppColors.accent : const Color(0xFF1F2945);
     final fg = mine ? AppColors.onAccent : AppColors.text;
     final body = message.kind == ChatKind.voice
@@ -174,7 +174,10 @@ class _Bubble extends StatelessWidget {
       crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
         if (!mine && showName && message.from != null)
-          Text(state.member(message.from!).name, style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+          Text(
+            state.members.where((m) => m.id == message.from).firstOrNull?.name ?? '退出したメンバー',
+            style: const TextStyle(fontSize: 11, color: AppColors.muted),
+          ),
         const SizedBox(height: 3),
         Row(
           mainAxisSize: MainAxisSize.min,

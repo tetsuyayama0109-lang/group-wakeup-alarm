@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "321790594846",
+    "project_id": "group-wakeup",
+    "storage_bucket": "group-wakeup.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:321790594846:android:129d89d7f16d9fae4fc30f",
+        "android_client_info": {
+          "package_name": "com.groupwakeup.group_wakeup"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDtqKaNjs_ANt26jVIOmJD0nYorsiQqzwI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

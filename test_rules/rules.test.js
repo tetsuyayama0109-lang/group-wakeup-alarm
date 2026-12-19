@@ -1,0 +1,91 @@
+// Firestoreセキュリティルールのテスト。`npm test` でエミュレータを立てて実行する。
+import { readFileSync } from 'node:fs';
+import { after, before, beforeEach, test } from 'node:test';
+import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { arrayUnion, doc, getDoc, increment, serverTimestamp, setDoc, updateDoc, writeBatch, addDoc, collection, getDocs } from 'firebase/firestore';
+
+let env;
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-group-wakeup',
+    firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') },
+  });
+});
+after(() => env.cleanup());
+beforeEach(() => env.clearFirestore());
+
+const db = (uid) => env.authenticatedContext(uid).firestore();
+const member = (name) => ({ name, plannedMinute: 420, wokeAt: null, voicesReceived: 0 });
+
+// アプリと同じ手順でグループを作る
+async function createGroup(uid, gid = 'g1', code = 'ABC234') {
+  const d = db(uid);
+  const b = writeBatch(d);
+  b.set(doc(d, 'groups', gid), { name: '朝活', inviteCode: code, memberIds: [uid], createdAt: serverTimestamp() });
+  b.set(doc(d, 'inviteCodes', code), { groupId: gid });
+  b.set(doc(d, `groups/${gid}/members/${uid}`), member('A'));
+  b.set(doc(d, 'users', uid), { name: 'A', groupId: gid });
+  await assertSucceeds(b.commit());
+}
+
+// アプリと同じ手順で参加する
+async function join(uid, gid = 'g1', code = 'ABC234') {
+  const d = db(uid);
+  await assertSucceeds(getDoc(doc(d, 'inviteCodes', code)));
+  await assertSucceeds(updateDoc(doc(d, 'groups', gid), { memberIds: arrayUnion(uid) }));
+  const b = writeBatch(d);
+  b.set(doc(d, `groups/${gid}/members/${uid}`), member('B'));
+  b.set(doc(d, 'users', uid), { name: 'B', groupId: gid });
+  await assertSucceeds(b.commit());
+}
+
+test('グループを作って、招待コードで参加できる', async () => {
+  await createGroup('alice');
+  await join('bob');
+  await assertSucceeds(getDoc(doc(db('bob'), 'groups', 'g1')));
+});
+
+test('ログインしていない人は何も読めない', async () => {
+  await createGroup('alice');
+  const anon = env.unauthenticatedContext().firestore();
+  await assertFails(getDoc(doc(anon, 'groups', 'g1')));
+  await assertFails(getDoc(doc(anon, 'inviteCodes', 'ABC234')));
+});
+
+test('メンバー以外はグループの中身を読めず、招待コードの一覧も取れない', async () => {
+  await createGroup('alice');
+  await assertFails(getDoc(doc(db('eve'), 'groups', 'g1')));
+  await assertFails(getDocs(collection(db('eve'), 'groups/g1/messages')));
+  await assertFails(getDocs(collection(db('eve'), 'inviteCodes')));
+});
+
+test('参加するとき、自分以外の人を足したりグループ名を変えたりできない', async () => {
+  await createGroup('alice');
+  await assertFails(updateDoc(doc(db('eve'), 'groups', 'g1'), { memberIds: arrayUnion('eve', 'mallory') }));
+  await assertFails(updateDoc(doc(db('eve'), 'groups', 'g1'), { memberIds: ['eve'] }));
+  await assertFails(updateDoc(doc(db('eve'), 'groups', 'g1'), { name: '乗っ取り' }));
+});
+
+test('起きた時刻は自分の分だけ変えられる。他人には声の数を1つ増やすことだけできる', async () => {
+  await createGroup('alice');
+  await join('bob');
+  await assertSucceeds(updateDoc(doc(db('bob'), 'groups/g1/members/bob'), { wokeAt: new Date() }));
+  await assertFails(updateDoc(doc(db('bob'), 'groups/g1/members/alice'), { wokeAt: new Date() }));
+  await assertSucceeds(updateDoc(doc(db('bob'), 'groups/g1/members/alice'), { voicesReceived: increment(1) }));
+  await assertFails(updateDoc(doc(db('bob'), 'groups/g1/members/alice'), { voicesReceived: increment(5) }));
+});
+
+test('チャットはメンバーが自分の名前でだけ送れて、消せない', async () => {
+  await createGroup('alice');
+  await join('bob');
+  const msg = (from) => ({ kind: 'text', text: 'おはよう', from, createdAt: serverTimestamp() });
+  const ref = await assertSucceeds(addDoc(collection(db('bob'), 'groups/g1/messages'), msg('bob')));
+  await assertFails(addDoc(collection(db('bob'), 'groups/g1/messages'), msg('alice')));
+  await assertFails(addDoc(collection(db('eve'), 'groups/g1/messages'), msg('eve')));
+  await assertFails(setDoc(doc(db('bob'), ref.path), { ...msg('bob'), text: '改ざん' }));
+});
+
+test('他人のユーザー情報は読めない', async () => {
+  await createGroup('alice');
+  await assertFails(getDoc(doc(db('bob'), 'users', 'alice')));
+});

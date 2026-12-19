@@ -12,7 +12,8 @@
 - せかいの朝クラブ：世界の同じ時間帯の人からの声（通報・ブロック付き）
 - グループチャット
 
-データは `lib/state/app_state.dart` の仮データで、録音・通知・通話はまだ実装していない。
+ログイン（匿名）、グループの作成と招待コードでの参加、起床ステータス、チャットはFirestoreで同期する。
+録音ライブラリ、せかいの朝クラブ、過去の記録はまだ端末内の仮データ。録音・通知・通話の本物の処理は未実装。
 
 ## 構成
 
@@ -21,23 +22,40 @@ lib/
   main.dart            アプリの入口
   theme.dart           配色とテーマ
   state/               データの形（models.dart）と状態（app_state.dart）
+  data/                サーバーとのやりとり（Firestore）
   screens/             画面ごとのファイル
   widgets/common.dart  共通の部品
-test/widget_test.dart  状態と画面のテスト
+test/                 状態・同期・画面のテスト
+test_rules/           Firestoreルールのテスト
+firestore.rules       Firestoreのセキュリティルール
 ```
 
 ## 動かし方
 
 ```
 flutter pub get
-flutter test
-flutter run
+flutter test                      # アプリのテスト
+flutter run                       # Firebaseにつないで起動（Android）
+flutter run --dart-define=DEMO=true   # Firebaseなし、仮データで起動
+```
+
+Firebaseの設定は `android/app/google-services.json`（プロジェクト group-wakeup）。
+
+## Firestoreのセキュリティルール
+
+`firestore.rules` を Firebase コンソールの「Firestore Database」→「ルール」に貼り付けて「公開」する。
+ルールのテストはエミュレータで動かす（Node.js と Java 21 が必要）：
+
+```
+cd test_rules
+npm install
+npm test
 ```
 
 ## 次にやること
 
-1. Firebase（ログイン、グループとステータスの同期、音声ファイル保存、プッシュ通知）
-2. 録音と再生（マイク権限）
+1. 録音と再生（マイク権限）、声ファイルの保存（Cloud Storage、Blazeプランが必要）
+2. プッシュ通知（Cloud Messaging）
 3. Android：正確なアラーム（USE_EXACT_ALARM）と全画面通知で、届いた声をアラームとして鳴らす
 4. iPhone：AlarmKit（iOS 26以上）で声を鳴らせるか実機検証
 5. 通話：Android は自前の着信画面、iPhone は Push to Talk 方式を検証
