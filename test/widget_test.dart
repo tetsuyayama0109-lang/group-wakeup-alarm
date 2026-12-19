@@ -1,0 +1,85 @@
+import 'dart:ui' show Size;
+
+import 'package:flutter/widgets.dart' show NavigatorState, Navigator;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:group_wakeup/main.dart';
+import 'package:group_wakeup/state/app_state.dart';
+import 'package:group_wakeup/state/models.dart';
+
+void main() {
+  group('AppState', () {
+    test('新しい録音を送るとライブラリに保存され、相手の受信数が増える', () {
+      final s = AppState();
+      final before = s.clips.length;
+      s.sendNewRecording('saki');
+      expect(s.clips.length, before + 1);
+      expect(s.member('saki').voicesReceived, 1);
+    });
+
+    test('ライブラリの声をグループの音にできる', () {
+      final s = AppState();
+      s.setGroupClip('c2');
+      expect(s.groupClip.title, '遅刻するぞー！');
+    });
+
+    test('起きたを押すと今朝の起床順に入り、チャットに通知が流れる', () {
+      final s = AppState();
+      expect(s.wakeOrder(s.now).first.name, 'ゆうと');
+      s.wakeUp();
+      final order = s.wakeOrder(s.now);
+      expect(order[1].name, 'あなた');
+      expect(order[1].minute, s.nowMinute);
+      expect(s.chat.last.kind, ChatKind.system);
+    });
+
+    test('未来の日は記録が空、過去の日は全員分ある', () {
+      final s = AppState();
+      expect(s.wakeOrder(s.now.add(const Duration(days: 1))), isEmpty);
+      expect(s.wakeOrder(s.now.subtract(const Duration(days: 3))).length, s.members.length);
+    });
+
+    test('通報した世界の声は表示されない', () {
+      final s = AppState();
+      s.reportWorld('w1');
+      expect(s.worldVoices.map((v) => v.id), isNot(contains('w1')));
+    });
+
+    test('空のチャットは送られない', () {
+      final s = AppState();
+      final n = s.chat.length;
+      s.sendChatText('   ');
+      expect(s.chat.length, n);
+      s.sendChatText('おはよう');
+      expect(s.chat.length, n + 1);
+    });
+  });
+
+  testWidgets('ホームに寝ている人の「声を送る」が出て、録音画面に進める', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(GroupWakeupApp(state: AppState()));
+    expect(find.text('今朝のみんな'), findsOneWidget);
+    expect(find.text('声を送る'), findsNWidgets(2));
+
+    await tester.tap(find.text('声を送る').first);
+    await tester.pumpAndSettle();
+    expect(find.text('さきさんへ目覚ましボイス'), findsOneWidget);
+  });
+
+  testWidgets('各画面がエラーなく開く', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(GroupWakeupApp(state: AppState()));
+    for (final label in ['チャット', '記録', '世界', 'ライブラリ', 'アラーム画面', '着信画面']) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: label);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+    }
+  });
+}

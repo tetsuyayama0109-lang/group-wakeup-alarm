@@ -1,0 +1,144 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../state/app_state.dart';
+import '../state/models.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+
+/// 録音ライブラリ：グループの目覚まし音に設定したり、個人に送ったりする。
+class LibraryScreen extends StatefulWidget {
+  const LibraryScreen({super.key});
+
+  @override
+  State<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends State<LibraryScreen> {
+  String? _playing;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('録音ライブラリ', style: TextStyle(fontWeight: FontWeight.w900)),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        children: [
+          const Text(
+            '録りためた声を、グループの目覚まし音にしたり、特定の人に送ったりできます。個人あての声がない朝は、グループの音が鳴ります。',
+            style: TextStyle(color: AppColors.muted, fontSize: 13, height: 1.6),
+          ),
+          for (final c in state.clips) ...[
+            const SizedBox(height: 10),
+            AppCard(
+              borderColor: c.id == state.groupClipId ? AppColors.accent : null,
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      IconButton.filledTonal(
+                        tooltip: '${c.title}を再生',
+                        onPressed: () => setState(() => _playing = _playing == c.id ? null : c.id),
+                        icon: Icon(_playing == c.id ? Icons.pause : Icons.play_arrow, color: AppColors.accent),
+                        style: IconButton.styleFrom(backgroundColor: AppColors.avatar, minimumSize: const Size(44, 44)),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(c.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            Text(
+                              '${_playing == c.id ? '再生中… · ' : ''}${c.lengthLabel} · ${c.by}の録音',
+                              style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (c.id == state.groupClipId)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(999)),
+                          child: const Text(
+                            'グループの音',
+                            style: TextStyle(color: AppColors.onAccent, fontSize: 11, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () {
+                            state.setGroupClip(c.id);
+                            showToast(context, '「${c.title}」をグループの目覚まし音にしました');
+                          },
+                          child: const Text('グループの音にする'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () =>
+                              Navigator.of(context)
+                                  .push(MaterialPageRoute<void>(builder: (_) => PickMemberScreen(clip: c))),
+                          child: const Text('個人に送る'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// ライブラリの声を送る相手を選ぶ。
+class PickMemberScreen extends StatelessWidget {
+  const PickMemberScreen({super.key, required this.clip});
+
+  final VoiceClip clip;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('だれに送る？', style: TextStyle(fontWeight: FontWeight.w900)),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        children: [
+          Text('「${clip.title}」をその人のアラーム音として送ります', style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+          for (final m in state.others) ...[
+            const SizedBox(height: 8),
+            Material(
+              color: AppColors.card,
+              borderRadius: BorderRadius.circular(14),
+              child: ListTile(
+                minTileHeight: 64,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                leading: Avatar(m.initial, size: 40),
+                title: Text(m.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                trailing: StatusPill(m.status),
+                onTap: () {
+                  state.sendClip(m.id, clip.id);
+                  showToast(context, '「${clip.title}」を${m.name}さんに送りました');
+                  Navigator.of(context).pop();
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
