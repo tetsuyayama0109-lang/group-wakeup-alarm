@@ -2,7 +2,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'data/firestore_backend.dart';
-import 'screens/group_screen.dart';
+import 'firebase_options.dart';
+import 'screens/home_shell.dart';
 import 'screens/onboarding_screen.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
@@ -16,7 +17,7 @@ Future<void> main() async {
     runApp(GroupWakeupApp(state: AppState()));
     return;
   }
-  await Firebase.initializeApp();
+  await Firebase.initializeApp(options: currentFirebaseOptions);
   runApp(const LiveApp());
 }
 
@@ -36,7 +37,7 @@ class GroupWakeupApp extends StatelessWidget {
         theme: buildTheme(),
         locale: const Locale('ja'),
         builder: (context, child) => GlowBackground(child: child!),
-        home: const GroupScreen(),
+        home: const HomeShell(),
       ),
     );
   }

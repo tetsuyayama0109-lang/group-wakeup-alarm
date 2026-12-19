@@ -8,6 +8,7 @@ import '../widgets/common.dart';
 import 'alarm_screen.dart';
 import 'call_screen.dart';
 import 'chat_screen.dart';
+import 'home_shell.dart';
 import 'incoming_call_screen.dart';
 import 'library_screen.dart';
 import 'record_screen.dart';
@@ -22,6 +23,10 @@ class GroupScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     void open(Widget screen) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+    void tab(int i, Widget screen) {
+      final shell = HomeShell.maybeOf(context);
+      shell == null ? open(screen) : shell.select(i);
+    }
 
     bool isMe(Member m) => m.id == state.myId;
     final late = state.members.where((m) => m.status == WakeStatus.sleeping).length;
@@ -87,10 +92,22 @@ class GroupScreen extends StatelessWidget {
             const SizedBox(height: 14),
             Row(
               children: [
-                _NavTile(icon: Icons.chat_bubble_outline, label: 'チャット', onTap: () => open(const ChatScreen())),
-                _NavTile(icon: Icons.calendar_month_outlined, label: '記録', onTap: () => open(const RecordsScreen())),
-                _NavTile(icon: Icons.public, label: '世界', onTap: () => open(const WorldScreen())),
-                _NavTile(icon: Icons.library_music_outlined, label: 'ライブラリ', onTap: () => open(const LibraryScreen())),
+                _NavTile(
+                  icon: Icons.chat_bubble_outline,
+                  label: 'チャット',
+                  onTap: () => tab(HomeShellState.chat, const ChatScreen()),
+                ),
+                _NavTile(
+                  icon: Icons.calendar_month_outlined,
+                  label: '記録',
+                  onTap: () => tab(HomeShellState.records, const RecordsScreen()),
+                ),
+                _NavTile(icon: Icons.public, label: '世界', onTap: () => tab(HomeShellState.world, const WorldScreen())),
+                _NavTile(
+                  icon: Icons.library_music_outlined,
+                  label: 'ライブラリ',
+                  onTap: () => tab(HomeShellState.library, const LibraryScreen()),
+                ),
               ],
             ),
             const Padding(

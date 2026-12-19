@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:group_wakeup/audio/voice_io.dart';
 import 'package:group_wakeup/data/group_backend.dart';
 import 'package:group_wakeup/state/app_state.dart';
 import 'package:group_wakeup/state/models.dart';
@@ -31,6 +33,27 @@ class FakeBackend implements GroupBackend {
   Future<void> addMessage(ChatKind kind, String text) async => calls.add('msg ${kind.name} $text');
   @override
   Future<void> addVoiceTo(String memberId) async => calls.add('voice $memberId');
+
+  final clipsCtrl = StreamController<List<VoiceClip>>.broadcast();
+  final groupClipCtrl = StreamController<String?>.broadcast();
+  final voicesCtrl = StreamController<List<RemoteVoice>>.broadcast();
+
+  @override
+  Stream<List<VoiceClip>> clips() => clipsCtrl.stream;
+  @override
+  Stream<String?> groupClipId() => groupClipCtrl.stream;
+  @override
+  Stream<List<RemoteVoice>> voicesToMe() => voicesCtrl.stream;
+  @override
+  Future<String> addClip(String title, int seconds, Uint8List audio) async {
+    calls.add('clip $title $seconds');
+    return 'r1';
+  }
+
+  @override
+  Future<void> sendVoice(String memberId, String clipId) async => calls.add('send $memberId $clipId');
+  @override
+  Future<void> setGroupClip(String clipId) async => calls.add('group $clipId');
 }
 
 void main() {
@@ -38,7 +61,7 @@ void main() {
 
   Future<(FakeBackend, AppState)> setup() async {
     final b = FakeBackend();
-    final s = AppState.live(b, now: now);
+    final s = AppState.live(b, now: now, voice: FakeVoiceIO());
     b.membersCtrl.add([
       const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 430),
       RemoteMember(id: 'u2', name: 'さき', plannedMinute: 420, wokeAt: DateTime(2026, 12, 20, 6, 50)),
@@ -73,5 +96,26 @@ void main() {
     b.messagesCtrl.add([ChatMessage(kind: ChatKind.text, text: 'やあ', from: 'u2', minute: 400)]);
     await Future<void>.delayed(Duration.zero);
     expect(s.chat.single.text, 'やあ');
+  });
+
+  test('録音を送ると、サーバーに保存してから相手に届ける', () async {
+    final (b, s) = await setup();
+    final wav = wavFromPcm16(Uint8List(voiceSampleRate * 2 * 4));
+    s.sendNewRecording('u3', audio: wav, seconds: 4);
+    await Future<void>.delayed(Duration.zero);
+    expect(b.calls, containsAll(['clip けんさんへの録音 4', 'send u3 r1']));
+  });
+
+  test('サーバーの録音が一覧に入り、届いた声がアラームで鳴る', () async {
+    final (b, s) = await setup();
+    final wav = wavFromPcm16(Uint8List(100));
+    b.clipsCtrl.add([VoiceClip(id: 'r9', title: '起きて', seconds: 2, by: '', audio: wav, ownerId: 'u2', remote: true)]);
+    b.voicesCtrl.add([RemoteVoice(from: 'u2', clipId: 'r9', at: now)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.clip('r9').by, 'さき');
+    expect(s.alarmVoice.clip.id, 'r9');
+    expect(s.alarmVoice.from?.name, 'さき');
+    s.setGroupClip('r9');
+    expect(b.calls, contains('group r9'));
   });
 }

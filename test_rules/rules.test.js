@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { arrayUnion, doc, getDoc, increment, serverTimestamp, setDoc, updateDoc, writeBatch, addDoc, collection, getDocs } from 'firebase/firestore';
+import { arrayUnion, doc, getDoc, increment, serverTimestamp, setDoc, updateDoc, writeBatch, addDoc, collection, getDocs, Bytes } from 'firebase/firestore';
 
 let env;
 before(async () => {
@@ -88,4 +88,35 @@ test('チャットはメンバーが自分の名前でだけ送れて、消せ�
 test('他人のユーザー情報は読めない', async () => {
   await createGroup('alice');
   await assertFails(getDoc(doc(db('bob'), 'users', 'alice')));
+});
+
+const clip = (uid, size = 1000, extra = {}) => ({
+  title: 'おはよう', seconds: 3, ownerId: uid, audio: Bytes.fromUint8Array(new Uint8Array(size)),
+  createdAt: serverTimestamp(), ...extra,
+});
+
+test('録音はメンバーが自分の名前で保存でき、大きすぎるものや他人名義は保存できない', async () => {
+  await createGroup('alice');
+  await join('bob');
+  await assertSucceeds(setDoc(doc(db('bob'), 'groups/g1/clips/c1'), clip('bob')));
+  await assertSucceeds(getDoc(doc(db('alice'), 'groups/g1/clips/c1')));
+  await assertFails(setDoc(doc(db('bob'), 'groups/g1/clips/c2'), clip('alice')));
+  await assertFails(setDoc(doc(db('bob'), 'groups/g1/clips/c3'), clip('bob', 800000)));
+  await assertFails(setDoc(doc(db('eve'), 'groups/g1/clips/c4'), clip('eve')));
+  await assertFails(getDoc(doc(db('eve'), 'groups/g1/clips/c1')));
+});
+
+test('声はグループの録音をメンバーに送れる。目覚まし音はグループの録音だけ選べる', async () => {
+  await createGroup('alice');
+  await join('bob');
+  await assertSucceeds(setDoc(doc(db('bob'), 'groups/g1/clips/c1'), clip('bob')));
+  const voice = (from, to, clipId) => ({ from, to, clipId, createdAt: serverTimestamp() });
+  await assertSucceeds(addDoc(collection(db('bob'), 'groups/g1/voices'), voice('bob', 'alice', 'c1')));
+  await assertFails(addDoc(collection(db('bob'), 'groups/g1/voices'), voice('alice', 'alice', 'c1')));
+  await assertFails(addDoc(collection(db('bob'), 'groups/g1/voices'), voice('bob', 'eve', 'c1')));
+  await assertFails(addDoc(collection(db('bob'), 'groups/g1/voices'), voice('bob', 'alice', 'nope')));
+  await assertSucceeds(updateDoc(doc(db('alice'), 'groups', 'g1'), { groupClipId: 'c1' }));
+  await assertFails(updateDoc(doc(db('alice'), 'groups', 'g1'), { groupClipId: 'nope' }));
+  await assertSucceeds(setDoc(doc(db('bob'), 'groups/g1/clips/c2'), clip('bob')));
+  await assertFails(updateDoc(doc(db('eve'), 'groups', 'g1'), { groupClipId: 'c2' }));
 });

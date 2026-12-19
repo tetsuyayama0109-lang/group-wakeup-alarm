@@ -1,7 +1,9 @@
+import 'dart:typed_data';
 import 'dart:ui' show Size;
 
-import 'package:flutter/widgets.dart' show EditableText, NavigatorState, Navigator;
+import 'package:flutter/widgets.dart' show EditableText, NavigatorState, Navigator, Scrollable, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:group_wakeup/audio/voice_io.dart';
 import 'package:group_wakeup/main.dart';
 import 'package:group_wakeup/state/app_state.dart';
 import 'package:group_wakeup/state/models.dart';
@@ -9,7 +11,7 @@ import 'package:group_wakeup/state/models.dart';
 void main() {
   group('AppState', () {
     test('新しい録音を送るとライブラリに保存され、相手の受信数が増える', () {
-      final s = AppState();
+      final s = AppState(voice: FakeVoiceIO());
       final before = s.clips.length;
       s.sendNewRecording('saki');
       expect(s.clips.length, before + 1);
@@ -17,7 +19,7 @@ void main() {
     });
 
     test('ライブラリに直接録音を保存できる（タイトル空なら自動の名前）', () {
-      final s = AppState();
+      final s = AppState(voice: FakeVoiceIO());
       final n = s.clips.length;
       expect(s.saveRecording(title: '  起きろ〜  ').title, '起きろ〜');
       expect(s.saveRecording().title, startsWith('新しい録音'));
@@ -26,13 +28,13 @@ void main() {
     });
 
     test('ライブラリの声をグループの音にできる', () {
-      final s = AppState();
+      final s = AppState(voice: FakeVoiceIO());
       s.setGroupClip('c2');
       expect(s.groupClip.title, '遅刻するぞー！');
     });
 
     test('起きたを押すと今朝の起床順に入り、チャットに通知が流れる', () {
-      final s = AppState();
+      final s = AppState(voice: FakeVoiceIO());
       expect(s.wakeOrder(s.now).first.name, 'ゆうと');
       s.wakeUp();
       final order = s.wakeOrder(s.now);
@@ -42,19 +44,19 @@ void main() {
     });
 
     test('未来の日は記録が空、過去の日は全員分ある', () {
-      final s = AppState();
+      final s = AppState(voice: FakeVoiceIO());
       expect(s.wakeOrder(s.now.add(const Duration(days: 1))), isEmpty);
       expect(s.wakeOrder(s.now.subtract(const Duration(days: 3))).length, s.members.length);
     });
 
     test('通報した世界の声は表示されない', () {
-      final s = AppState();
+      final s = AppState(voice: FakeVoiceIO());
       s.reportWorld('w1');
       expect(s.worldVoices.map((v) => v.id), isNot(contains('w1')));
     });
 
     test('空のチャットは送られない', () {
-      final s = AppState();
+      final s = AppState(voice: FakeVoiceIO());
       final n = s.chat.length;
       s.sendChatText('   ');
       expect(s.chat.length, n);
@@ -68,7 +70,7 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(GroupWakeupApp(state: AppState()));
+    await tester.pumpWidget(GroupWakeupApp(state: AppState(voice: FakeVoiceIO())));
     expect(find.text('今朝のみんな'), findsOneWidget);
     expect(find.text('声を送る'), findsNWidgets(2));
 
@@ -82,9 +84,16 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(GroupWakeupApp(state: AppState()));
-    for (final label in ['チャット', '記録', '世界', 'ライブラリ', 'アラーム画面', '着信画面']) {
-      await tester.ensureVisible(find.text(label));
+    await tester.pumpWidget(GroupWakeupApp(state: AppState(voice: FakeVoiceIO())));
+    for (final label in ['チャット', '記録', '世界', 'ライブラリ']) {
+      await tester.tap(find.byKey(ValueKey('tab-$label')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: label);
+    }
+    await tester.tap(find.byKey(const ValueKey('tab-ホーム')));
+    await tester.pumpAndSettle();
+    for (final label in ['アラーム画面', '着信画面']) {
+      await tester.scrollUntilVisible(find.text(label), 200, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
@@ -99,9 +108,9 @@ void main() {
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
 
-    final state = AppState();
+    final state = AppState(voice: FakeVoiceIO());
     await tester.pumpWidget(GroupWakeupApp(state: state));
-    await tester.tap(find.text('ライブラリ'));
+    await tester.tap(find.byKey(const ValueKey('tab-ライブラリ')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('新しく録音'));
     await tester.pumpAndSettle();
@@ -116,5 +125,12 @@ void main() {
 
     expect(state.clips.last.title, 'テスト録音');
     expect(find.text('テスト録音'), findsOneWidget);
+  });
+
+  test('WAVの見出しと長さ', () {
+    final wav = wavFromPcm16(Uint8List(voiceSampleRate * 2 * 5));
+    expect(String.fromCharCodes(wav.sublist(0, 4)), 'RIFF');
+    expect(String.fromCharCodes(wav.sublist(8, 12)), 'WAVE');
+    expect(wavSeconds(wav), 5);
   });
 }

@@ -52,6 +52,11 @@ service cloud.firestore {
         && request.resource.data.memberIds.removeAll(resource.data.memberIds).hasOnly([request.auth.uid])
         && request.resource.data.memberIds.size() <= 30;
 
+      // メンバーはグループの目覚まし音を選べる（グループの録音の中から）
+      allow update: if isMember(groupId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['groupClipId'])
+        && exists(/databases/$(database)/documents/groups/$(groupId)/clips/$(request.resource.data.groupClipId));
+
       allow delete: if false;
 
       match /members/{uid} {
@@ -77,6 +82,35 @@ service cloud.firestore {
           && request.resource.data.kind in ['text', 'voice', 'system']
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 500
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // 録音：メンバーが自分の録音を足す。WAVは30秒・約66万バイトまで（1件1MBの上限に収める）
+      match /clips/{clipId} {
+        allow read: if isMember(groupId);
+        allow create: if isMember(groupId)
+          && request.resource.data.ownerId == request.auth.uid
+          && request.resource.data.keys().hasOnly(['title', 'seconds', 'ownerId', 'audio', 'createdAt'])
+          && request.resource.data.title is string
+          && request.resource.data.title.size() <= 40
+          && request.resource.data.seconds is int
+          && request.resource.data.seconds <= 30
+          && request.resource.data.audio is bytes
+          && request.resource.data.audio.size() <= 700000
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isMember(groupId) && resource.data.ownerId == request.auth.uid;
+        allow update: if false;
+      }
+
+      // 声を送った記録：送り主は自分、宛先と録音はグループのもの
+      match /voices/{voiceId} {
+        allow read: if isMember(groupId);
+        allow create: if isMember(groupId)
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.keys().hasOnly(['to', 'from', 'clipId', 'createdAt'])
+          && request.resource.data.to in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds
+          && exists(/databases/$(database)/documents/groups/$(groupId)/clips/$(request.resource.data.clipId))
           && request.resource.data.createdAt == request.time;
         allow update, delete: if false;
       }

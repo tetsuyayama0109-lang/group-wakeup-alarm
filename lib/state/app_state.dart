@@ -1,28 +1,55 @@
 import 'dart:async';
 
+import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 
+import '../audio/voice_io.dart';
 import '../data/group_backend.dart';
 import 'models.dart';
 
 /// アプリ全体の状態。
 ///
 /// [AppState.new] は仮データのデモ。[AppState.live] はサーバー（Firestore など）と同期する。
-/// 録音ライブラリと「せかいの朝クラブ」はまだ端末内の仮データ。
+/// 録音ライブラリはサーバーと同期する（見本の3件だけは端末内）。「せかいの朝クラブ」はまだ仮データ。
 class AppState extends ChangeNotifier {
-  AppState({DateTime? now}) : _fixedNow = now ?? DateTime(2026, 12, 20, 7, 12), backend = null, myId = 'me' {
+  AppState({DateTime? now, VoiceIO? voice})
+    : _fixedNow = now ?? DateTime(2026, 12, 20, 7, 12),
+      backend = null,
+      myId = 'me',
+      voice = voice ?? DeviceVoiceIO() {
     _seed();
   }
 
-  AppState.live(GroupBackend server, {DateTime? now})
+  AppState.live(GroupBackend server, {DateTime? now, VoiceIO? voice})
     : _fixedNow = now,
       backend = server,
       myId = server.uid,
-      groupName = server.groupName {
+      groupName = server.groupName,
+      voice = voice ?? DeviceVoiceIO() {
     _seedLocal();
     _subs.add(server.members().listen(_onMembers));
     _subs.add(server.messages().listen(_onMessages));
+    _subs.add(server.clips().listen(_onClips));
+    _subs.add(
+      server.groupClipId().listen((id) {
+        if (id != null) {
+          groupClipId = id;
+          notifyListeners();
+        }
+      }),
+    );
+    _subs.add(
+      server.voicesToMe().listen((v) {
+        _voicesToMe = v;
+        notifyListeners();
+      }),
+    );
   }
+
+  /// 録音と再生。
+  final VoiceIO voice;
+  List<RemoteVoice> _voicesToMe = const [];
 
   final DateTime? _fixedNow;
   final GroupBackend? backend;
@@ -52,7 +79,7 @@ class AppState extends ChangeNotifier {
   bool get hasMe => members.any((m) => m.id == myId);
   Member get me => members.firstWhere((m) => m.id == myId);
   List<Member> get others => members.where((m) => m.id != myId).toList();
-  VoiceClip get groupClip => clips.firstWhere((c) => c.id == groupClipId);
+  VoiceClip get groupClip => clips.firstWhere((c) => c.id == groupClipId, orElse: () => clips.first);
   int get awakeCount => members.where((m) => m.status == WakeStatus.awake).length;
 
   Member member(String id) => members.firstWhere((m) => m.id == id);
@@ -92,6 +119,33 @@ class AppState extends ChangeNotifier {
       ]);
     // 自分を先頭に
     members.sort((a, b) => a.id == myId ? -1 : (b.id == myId ? 1 : 0));
+    _mergeClips();
+  }
+
+  void _onClips(List<VoiceClip> remote) {
+    _remoteClips = remote;
+    _mergeClips();
+  }
+
+  List<VoiceClip> _remoteClips = const [];
+
+  /// サーバーの録音に、録った人の名前を付けて一覧に入れる。
+  void _mergeClips() {
+    String nameOf(String? id) => id == myId ? 'あなた' : (members.where((m) => m.id == id).firstOrNull?.name ?? 'メンバー');
+    clips
+      ..removeWhere((c) => c.remote)
+      ..addAll([
+        for (final c in _remoteClips)
+          VoiceClip(
+            id: c.id,
+            title: c.title,
+            seconds: c.seconds,
+            by: nameOf(c.ownerId),
+            audio: c.audio,
+            ownerId: c.ownerId,
+            remote: true,
+          ),
+      ]);
     notifyListeners();
   }
 
@@ -102,12 +156,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _send(Future<void> Function(GroupBackend b) call) {
+  void _send(Future<Object?> Function(GroupBackend b) call) {
     final b = backend;
     if (b == null) return;
     call(b).catchError((Object e) {
       lastError = e;
       notifyListeners();
+      return null;
     });
   }
 
@@ -149,39 +204,78 @@ class AppState extends ChangeNotifier {
   // ---- 声を送る ----
 
   /// 新しく録音した声を送る。ライブラリにも保存する。
-  VoiceClip sendNewRecording(String memberId, {int seconds = 8}) {
+  VoiceClip sendNewRecording(String memberId, {Uint8List? audio, int seconds = 8}) {
     final target = member(memberId);
-    final clip = _addClip('${target.name}さんへの録音', seconds);
-    _deliver(target, clip);
+    final clip = _addClip('${target.name}さんへの録音', seconds, audio);
+    target.voicesReceived++;
+    if (audio != null) {
+      _send((b) async => b.sendVoice(target.id, await b.addClip(clip.title, seconds, audio)));
+    } else {
+      _send((b) => b.addVoiceTo(target.id));
+    }
+    notifyListeners();
     return clip;
   }
 
   /// 送らずにライブラリへ保存する。タイトルが空なら「新しい録音 N」。
-  VoiceClip saveRecording({String title = '', int seconds = 8}) {
+  VoiceClip saveRecording({String title = '', Uint8List? audio, int seconds = 8}) {
     final t = title.trim();
-    final clip = _addClip(t.isEmpty ? '新しい録音 ${_clipSeq + 1}' : t, seconds);
+    final clip = _addClip(t.isEmpty ? '新しい録音 ${_clipSeq + 1}' : t, seconds, audio);
+    if (audio != null) _send((b) => b.addClip(clip.title, seconds, audio));
     notifyListeners();
     return clip;
   }
 
-  VoiceClip _addClip(String title, int seconds) {
-    final clip = VoiceClip(id: 'c${++_clipSeq}', title: title, seconds: seconds, by: me.name);
-    clips.add(clip);
+  /// 手元のライブラリに足す。同期中は、サーバーから戻ってきた時点で差し替わる。
+  VoiceClip _addClip(String title, int seconds, Uint8List? audio) {
+    final clip = VoiceClip(
+      id: 'c${++_clipSeq}',
+      title: title,
+      seconds: seconds,
+      by: me.name,
+      audio: audio,
+      ownerId: myId,
+    );
+    // 同期中に録音を保存したときは、サーバーからの一覧に任せる（二重に並ばないように）。
+    if (backend == null || audio == null) clips.add(clip);
     return clip;
   }
 
   /// ライブラリの声を送る。
-  void sendClip(String memberId, String clipId) => _deliver(member(memberId), clip(clipId));
-
-  void _deliver(Member target, VoiceClip clip) {
+  void sendClip(String memberId, String clipId) {
+    final target = member(memberId);
+    final c = clip(clipId);
     target.voicesReceived++;
-    _send((b) => b.addVoiceTo(target.id));
+    if (c.remote) {
+      _send((b) => b.sendVoice(target.id, c.id));
+    } else {
+      _send((b) => b.addVoiceTo(target.id));
+    }
     notifyListeners();
   }
 
   void setGroupClip(String clipId) {
-    groupClipId = clip(clipId).id;
+    final c = clip(clipId);
+    groupClipId = c.id;
+    if (c.remote) _send((b) => b.setGroupClip(c.id));
     notifyListeners();
+  }
+
+  /// 再生する。録音データのない見本なら false。
+  bool playClip(VoiceClip c) {
+    final audio = c.audio;
+    if (audio == null) return false;
+    voice.play(audio);
+    return true;
+  }
+
+  /// アラームで鳴らす声：今日自分あてに届いた一番新しい声。なければグループの目覚まし音。
+  ({VoiceClip clip, Member? from}) get alarmVoice {
+    for (final v in _voicesToMe) {
+      final c = clips.where((c) => c.id == v.clipId).firstOrNull;
+      if (c != null) return (clip: c, from: members.where((m) => m.id == v.from).firstOrNull);
+    }
+    return (clip: groupClip, from: null);
   }
 
   // ---- 起床 ----
