@@ -239,6 +239,7 @@ class WakeRing extends StatelessWidget {
                       time,
                       style: TextStyle(
                         fontFamily: numberFont,
+                        fontFamilyFallback: numberFallback,
                         fontWeight: FontWeight.w300,
                         fontSize: size * 0.27,
                         letterSpacing: -2,

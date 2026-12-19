@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:record/record.dart';
 
+import '../platform/web_audio.dart';
+
 /// 声の録音と再生。
 ///
 /// 録音は 16bit・モノラルのPCMをそのまま受け取り、WAVにしてから保存する。
@@ -21,6 +23,12 @@ abstract class VoiceIO {
 
   Future<void> play(Uint8List wav);
   Future<void> stopPlayback();
+
+  /// あとでタップなしでも鳴らせるようにする。iPhoneのSafariでは、タップの処理の中で呼ぶ。
+  void unlock();
+
+  /// 鳴らせる状態を保つ（おやすみモード中に、ときどき呼ぶ）。
+  void keepAlive();
 }
 
 /// 1秒あたりの標本数。30秒で約66万バイトなので、Firestoreの1件（1MB）に収まる。
@@ -110,14 +118,25 @@ class DeviceVoiceIO implements VoiceIO {
   }
 
   @override
+  void unlock() => unlockWebAudio();
+
+  @override
+  void keepAlive() => keepWebAudioAlive();
+
+  @override
   Future<void> play(Uint8List wav) async {
+    // ブラウザでは Web Audio で鳴らす（タップなしでも鳴る）。使えなければ audioplayers で。
+    if (playWebAudio(wav)) return;
     final p = _player ??= AudioPlayer();
     await p.stop();
     await p.play(BytesSource(wav, mimeType: 'audio/wav'));
   }
 
   @override
-  Future<void> stopPlayback() async => _player?.stop();
+  Future<void> stopPlayback() async {
+    stopWebAudio();
+    await _player?.stop();
+  }
 }
 
 /// テスト用。マイクを使わず、短い無音を録ったことにする。
@@ -139,6 +158,12 @@ class FakeVoiceIO implements VoiceIO {
 
   @override
   Future<void> play(Uint8List wav) async => lastPlayed = wav;
+
+  bool unlocked = false;
+  @override
+  void unlock() => unlocked = true;
+  @override
+  void keepAlive() {}
 
   @override
   Future<void> stopPlayback() async {}

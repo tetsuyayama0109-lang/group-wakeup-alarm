@@ -77,13 +77,20 @@ class GroupScreen extends StatelessWidget {
                     ),
                     child: Text(
                       '招待コード ${state.inviteCode}',
-                      style: const TextStyle(fontFamily: numberFont, fontSize: 13),
+                      style: const TextStyle(fontFamily: numberFont, fontFamilyFallback: numberFallback, fontSize: 13),
                     ),
                   ),
               ],
             ),
             const SizedBox(height: 10),
-            if (state.hasMe) _AlarmCard(onSleep: () => open(const SleepScreen())),
+            if (state.hasMe)
+              _AlarmCard(
+                onSleep: () {
+                  // iPhoneでは、このタップのうちに音を鳴らせる状態にしておく
+                  state.voice.unlock();
+                  open(const SleepScreen());
+                },
+              ),
             const SizedBox(height: 12),
             Center(
               child: WakeRing(
@@ -339,6 +346,7 @@ class _AlarmCard extends StatelessWidget {
                                 formatMinute(minute),
                                 style: TextStyle(
                                   fontFamily: numberFont,
+                                  fontFamilyFallback: numberFallback,
                                   fontSize: 30,
                                   height: 1.1,
                                   color: state.alarmOn ? AppColors.text : AppColors.muted,

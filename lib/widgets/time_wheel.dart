@@ -51,7 +51,12 @@ class _TimeWheelSheetState extends State<_TimeWheelSheet> {
           builder: (context, i) => Center(
             child: Text(
               i.toString().padLeft(2, '0'),
-              style: const TextStyle(fontFamily: numberFont, fontSize: 34, color: AppColors.text),
+              style: const TextStyle(
+                fontFamily: numberFont,
+                fontFamilyFallback: numberFallback,
+                fontSize: 34,
+                color: AppColors.text,
+              ),
             ),
           ),
         ),

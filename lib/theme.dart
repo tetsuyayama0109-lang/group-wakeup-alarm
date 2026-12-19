@@ -29,6 +29,9 @@ abstract final class AppColors {
 /// 数字用の文字（時刻など）。
 const numberFont = 'SpaceGrotesk';
 
+/// 数字用フォントにない文字（日本語）は、同梱の日本語フォントで出す。
+const numberFallback = ['NotoSansJP'];
+
 /// 画面全体の背景：左上から青緑の光、右下にかすかな青。
 class GlowBackground extends StatelessWidget {
   const GlowBackground({super.key, required this.child});
