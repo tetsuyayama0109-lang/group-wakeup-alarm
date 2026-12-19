@@ -114,7 +114,7 @@ enum WakeAlarm {
   private static let idKey = "wakeAlarmId"
 
   /// 毎日 hour:minute に鳴るアラームを入れ直す。wav があれば、その声を鳴らす。
-  static func schedule(hour: Int, minute: Int, title: String, wav: Data?) async throws -> Bool {
+  static func schedule(hour: Int, minute: Int, title: String, wav: Foundation.Data?) async throws -> Bool {
     let manager = AlarmManager.shared
     guard try await manager.requestAuthorization() == .authorized else { return false }
     cancel()
