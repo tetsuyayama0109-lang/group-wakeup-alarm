@@ -80,6 +80,7 @@ class _SleepScreenState extends State<SleepScreen> {
                 formatMinute(state.now.hour * 60 + state.now.minute),
                 style: const TextStyle(
                   fontFamily: numberFont,
+                  fontFamilyFallback: numberFallback,
                   fontWeight: FontWeight.w300,
                   fontSize: 96,
                   letterSpacing: -4,

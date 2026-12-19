@@ -77,7 +77,7 @@ class GroupScreen extends StatelessWidget {
                     ),
                     child: Text(
                       '招待コード ${state.inviteCode}',
-                      style: const TextStyle(fontFamily: numberFont, fontSize: 13),
+                      style: const TextStyle(fontFamily: numberFont, fontFamilyFallback: numberFallback, fontSize: 13),
                     ),
                   ),
               ],
@@ -346,6 +346,7 @@ class _AlarmCard extends StatelessWidget {
                                 formatMinute(minute),
                                 style: TextStyle(
                                   fontFamily: numberFont,
+                                  fontFamilyFallback: numberFallback,
                                   fontSize: 30,
                                   height: 1.1,
                                   color: state.alarmOn ? AppColors.text : AppColors.muted,
