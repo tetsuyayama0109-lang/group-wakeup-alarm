@@ -178,4 +178,23 @@ void main() {
     await tester.tap(find.text('終わる'));
     await tester.pumpAndSettle();
   });
+
+  testWidgets('「時刻を設定」ボタンでアラームの時刻を変えられる', (tester) async {
+    tester.view.physicalSize = const Size(750, 1334);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final state = AppState(voice: FakeVoiceIO());
+    await tester.pumpWidget(GroupWakeupApp(state: state));
+    await tester.pump();
+    expect(find.text('時刻を設定'), findsOneWidget);
+    await tester.tap(find.text('時刻を設定'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byKey(const ValueKey('wheel-hour')), const Offset(0, -48));
+    await tester.pumpAndSettle();
+    final before = state.me.plannedMinute;
+    final expected = ((before ~/ 60 + 1) % 24) * 60 + before % 60;
+    await tester.tap(find.text('${formatMinute(expected)} に設定する'));
+    await tester.pumpAndSettle();
+    expect(state.me.plannedMinute, expected);
+  });
 }

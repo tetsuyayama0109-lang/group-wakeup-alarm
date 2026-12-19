@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../state/app_state.dart';
 import '../state/models.dart';
 import '../theme.dart';
+import '../widgets/time_wheel.dart';
 import '../widgets/common.dart';
 import 'alarm_screen.dart';
 import 'call_screen.dart';
@@ -82,6 +83,8 @@ class GroupScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
+            if (state.hasMe) _AlarmCard(onSleep: () => open(const SleepScreen())),
+            const SizedBox(height: 12),
             Center(
               child: WakeRing(
                 time: formatMinute(state.nowMinute),
@@ -90,8 +93,6 @@ class GroupScreen extends StatelessWidget {
                 late: late,
               ),
             ),
-            const SizedBox(height: 12),
-            if (state.hasMe) _AlarmCard(onSleep: () => open(const SleepScreen())),
             const SizedBox(height: 10),
             Row(
               children: [
@@ -303,16 +304,10 @@ class _AlarmCard extends StatelessWidget {
     final minute = state.me.plannedMinute;
 
     Future<void> pick() async {
-      final t = await showTimePicker(
-        context: context,
-        initialTime: TimeOfDay(hour: minute ~/ 60, minute: minute % 60),
-        helpText: '起きる時刻',
-        builder: (context, child) =>
-            MediaQuery(data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true), child: child!),
-      );
+      final t = await showWakeTimePicker(context, minute);
       if (t == null) return;
-      state.setAlarmTime(t.hour * 60 + t.minute);
-      if (context.mounted) showToast(context, 'アラームを${formatMinute(t.hour * 60 + t.minute)}にしました。みんなにも表示されます');
+      state.setAlarmTime(t);
+      if (context.mounted) showToast(context, 'アラームを${formatMinute(t)}にしました。みんなにも表示されます');
     }
 
     return AppCard(
@@ -366,6 +361,15 @@ class _AlarmCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: pick,
+              icon: const Icon(Icons.schedule, size: 18),
+              label: const Text('時刻を設定'),
+            ),
+          ),
+          const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
