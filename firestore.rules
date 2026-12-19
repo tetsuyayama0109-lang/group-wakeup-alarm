@@ -153,6 +153,31 @@ service cloud.firestore {
       }
 
       // 声を送った記録：送り主は自分、宛先と録音はグループのもの
+      // 電話：メンバー同士だけ。かけた人が作り、かけた人と受けた人だけが状態を変えられる
+      match /calls/{callId} {
+        allow read: if isMember(groupId);
+        allow create: if isMember(groupId)
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.to != request.auth.uid
+          && request.resource.data.to in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds
+          && request.resource.data.keys().hasOnly(['from', 'to', 'status', 'uuid', 'offer', 'createdAt'])
+          && request.resource.data.status == 'ringing'
+          && request.resource.data.createdAt == request.time;
+        allow update: if isMember(groupId)
+          && request.auth.uid in [resource.data.from, resource.data.to]
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'answer'])
+          && request.resource.data.status in ['answered', 'declined', 'ended', 'missed'];
+        allow delete: if false;
+
+        match /{side}/{candidateId} {
+          allow read: if isMember(groupId) && side in ['callerCandidates', 'calleeCandidates'];
+          allow create: if isMember(groupId)
+            && side in ['callerCandidates', 'calleeCandidates']
+            && request.resource.data.from == request.auth.uid;
+          allow update, delete: if false;
+        }
+      }
+
       match /voices/{voiceId} {
         allow read: if isMember(groupId);
         allow create: if isMember(groupId)

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../calls/call_layer.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import 'chat_screen.dart';
@@ -37,78 +38,80 @@ class HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    return Scaffold(
-      body: Column(
-        children: [
-          if (state.lastError != null)
-            SafeArea(
-              bottom: false,
-              child: Material(
-                color: AppColors.late.withValues(alpha: 0.18),
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.wifi_off, color: AppColors.late),
-                  title: const Text('保存できなかった操作があります。通信を確かめて、もう一度お試しください'),
-                  trailing: IconButton(tooltip: '閉じる', icon: const Icon(Icons.close), onPressed: state.clearError),
+    return CallLayer(
+      child: Scaffold(
+        body: Column(
+          children: [
+            if (state.lastError != null)
+              SafeArea(
+                bottom: false,
+                child: Material(
+                  color: AppColors.late.withValues(alpha: 0.18),
+                  child: ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.wifi_off, color: AppColors.late),
+                    title: const Text('保存できなかった操作があります。通信を確かめて、もう一度お試しください'),
+                    trailing: IconButton(tooltip: '閉じる', icon: const Icon(Icons.close), onPressed: state.clearError),
+                  ),
                 ),
               ),
+            Expanded(
+              child: IndexedStack(
+                index: _index,
+                children: const [GroupScreen(), ChatScreen(), RecordsScreen(), WorldScreen(), LibraryScreen()],
+              ),
             ),
-          Expanded(
-            child: IndexedStack(
-              index: _index,
-              children: const [GroupScreen(), ChatScreen(), RecordsScreen(), WorldScreen(), LibraryScreen()],
+          ],
+        ),
+        bottomNavigationBar: SafeArea(
+          minimum: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: const Color(0xE60D1C20),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: AppColors.cardLine),
             ),
-          ),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        minimum: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        child: Container(
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: const Color(0xE60D1C20),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: AppColors.cardLine),
-          ),
-          child: Row(
-            children: [
-              for (var i = 0; i < tabs.length; i++)
-                Expanded(
-                  child: Semantics(
-                    selected: i == _index,
-                    button: true,
-                    label: tabs[i].$2,
-                    excludeSemantics: true,
-                    child: InkWell(
-                      key: ValueKey('tab-${tabs[i].$2}'),
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () => select(i),
-                      child: Container(
-                        height: 50,
-                        decoration: BoxDecoration(
-                          color: i == _index ? const Color(0x145CF2D6) : Colors.transparent,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(tabs[i].$1, size: 20, color: i == _index ? AppColors.accent : AppColors.muted),
-                            const SizedBox(height: 2),
-                            Text(
-                              tabs[i].$2,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: i == _index ? AppColors.accent : AppColors.muted,
+            child: Row(
+              children: [
+                for (var i = 0; i < tabs.length; i++)
+                  Expanded(
+                    child: Semantics(
+                      selected: i == _index,
+                      button: true,
+                      label: tabs[i].$2,
+                      excludeSemantics: true,
+                      child: InkWell(
+                        key: ValueKey('tab-${tabs[i].$2}'),
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => select(i),
+                        child: Container(
+                          height: 50,
+                          decoration: BoxDecoration(
+                            color: i == _index ? const Color(0x145CF2D6) : Colors.transparent,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(tabs[i].$1, size: 20, color: i == _index ? AppColors.accent : AppColors.muted),
+                              const SizedBox(height: 2),
+                              Text(
+                                tabs[i].$2,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: i == _index ? AppColors.accent : AppColors.muted,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

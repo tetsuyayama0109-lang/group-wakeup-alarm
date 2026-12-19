@@ -1,5 +1,7 @@
 import Flutter
+import PushKit
 import UIKit
+import flutter_callkit_incoming
 
 #if canImport(AlarmKit)
 import ActivityKit
@@ -8,12 +10,52 @@ import SwiftUI
 #endif
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PKPushRegistryDelegate {
+  private var voipRegistry: PKPushRegistry?
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // 電話の着信（VoIP通知）を受け取る。アプリを閉じていても、ロック中でも着信画面が出る
+    let registry = PKPushRegistry(queue: DispatchQueue.main)
+    registry.delegate = self
+    registry.desiredPushTypes = [.voIP]
+    voipRegistry = registry
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  func pushRegistry(_ registry: PKPushRegistry, didUpdate credentials: PKPushCredentials, for type: PKPushType) {
+    let token = credentials.token.map { String(format: "%02x", $0) }.joined()
+    SwiftFlutterCallkitIncomingPlugin.sharedInstance?.setDevicePushTokenVoIP(token)
+  }
+
+  func pushRegistry(_ registry: PKPushRegistry, didInvalidatePushTokenFor type: PKPushType) {
+    SwiftFlutterCallkitIncomingPlugin.sharedInstance?.setDevicePushTokenVoIP("")
+  }
+
+  /// サーバーから電話の通知が来たら、すぐにiPhoneの着信画面を出す（出さないとiOSにアプリを止められる）
+  func pushRegistry(
+    _ registry: PKPushRegistry,
+    didReceiveIncomingPushWith payload: PKPushPayload,
+    for type: PKPushType,
+    completion: @escaping () -> Void
+  ) {
+    guard type == .voIP else { return completion() }
+    let p = payload.dictionaryPayload
+    let id = p["id"] as? String ?? UUID().uuidString
+    let data = flutter_callkit_incoming.Data(
+      id: id,
+      nameCaller: p["nameCaller"] as? String ?? "メンバー",
+      handle: "グループ目覚まし",
+      type: 0
+    )
+    data.appName = "グループ目覚まし"
+    data.duration = 60000
+    data.extra = ["callId": p["callId"] as? String ?? "", "groupId": p["groupId"] as? String ?? "", "from": p["from"] as? String ?? ""] as NSDictionary
+    SwiftFlutterCallkitIncomingPlugin.sharedInstance?.showCallkitIncoming(data, fromPushKit: true, completion: {
+      completion()
+    })
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 
 import '../audio/native_alarm.dart';
+import '../calls/call_service.dart';
 import '../audio/voice_io.dart';
 import '../data/group_backend.dart';
 import 'models.dart';
@@ -75,6 +76,9 @@ class AppState extends ChangeNotifier {
 
   /// 録音と再生。
   final VoiceIO voice;
+
+  /// 本物の音声通話。本番だけ（デモでは null）。
+  CallService? calls;
 
   /// 端末の本物のアラーム（iPhoneのAlarmKit）。デモでは使わない。
   final NativeAlarm? nativeAlarm;

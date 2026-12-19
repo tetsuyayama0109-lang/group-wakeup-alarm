@@ -5,6 +5,15 @@ const { onDocumentCreated } = require('firebase-functions/v2/firestore');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
+const { defineSecret } = require('firebase-functions/params');
+const crypto = require('node:crypto');
+const http2 = require('node:http2');
+
+// Apple の通知用の鍵（APNs の .p8）。Apple Developer 登録後に `firebase functions:secrets:set` で入れる
+const APNS_KEY = defineSecret('APNS_KEY');
+const APNS_KEY_ID = defineSecret('APNS_KEY_ID');
+const APNS_TEAM_ID = defineSecret('APNS_TEAM_ID');
+const BUNDLE_ID = 'com.groupwakeup.groupWakeup';
 
 initializeApp();
 const REGION = 'asia-northeast1';
@@ -50,3 +59,55 @@ async function sendSafely(db, uid, message) {
   }
 }
 
+
+// 電話がかかった → 受ける人のiPhoneを、ロック中でも普通の電話のように鳴らす（VoIP通知）
+exports.ringCall = onDocumentCreated(
+  { document: 'groups/{groupId}/calls/{callId}', region: REGION, secrets: [APNS_KEY, APNS_KEY_ID, APNS_TEAM_ID] },
+  async (event) => {
+    const c = event.data && event.data.data();
+    if (!c || c.status !== 'ringing' || !c.to || !c.uuid) return;
+    const db = getFirestore();
+    const { groupId, callId } = event.params;
+    const [toUser, fromMember] = await Promise.all([
+      db.doc(`users/${c.to}`).get(),
+      db.doc(`groups/${groupId}/members/${c.from}`).get(),
+    ]);
+    const voipToken = toUser.get('voipToken');
+    if (!voipToken) return;
+    const name = fromMember.get('name') || 'メンバー';
+    const status = await sendVoip(voipToken, { id: c.uuid, nameCaller: name, callId, groupId, from: c.from });
+    if (status === 410 || status === 400) await db.doc(`users/${c.to}`).update({ voipToken: null });
+  },
+);
+
+// APNs に VoIP 通知を送る。返り値は HTTP の状態コード
+function sendVoip(token, payload) {
+  const jwt = apnsJwt();
+  return new Promise((resolve, reject) => {
+    const client = http2.connect('https://api.push.apple.com');
+    client.on('error', reject);
+    const req = client.request({
+      ':method': 'POST',
+      ':path': `/3/device/${token}`,
+      authorization: `bearer ${jwt}`,
+      'apns-topic': `${BUNDLE_ID}.voip`,
+      'apns-push-type': 'voip',
+      'apns-priority': '10',
+      'apns-expiration': '0',
+    });
+    let status = 0;
+    req.on('response', (h) => { status = h[':status']; });
+    req.on('data', () => {});
+    req.on('end', () => { client.close(); resolve(status); });
+    req.on('error', (e) => { client.close(); reject(e); });
+    req.end(JSON.stringify({ aps: {}, ...payload }));
+  });
+}
+
+function apnsJwt() {
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const head = b64({ alg: 'ES256', kid: APNS_KEY_ID.value().trim() });
+  const body = b64({ iss: APNS_TEAM_ID.value().trim(), iat: Math.floor(Date.now() / 1000) });
+  const sig = crypto.sign('sha256', Buffer.from(`${head}.${body}`), { key: APNS_KEY.value(), dsaEncoding: 'ieee-p1363' });
+  return `${head}.${body}.${sig.toString('base64url')}`;
+}

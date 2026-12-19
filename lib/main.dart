@@ -1,8 +1,11 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'calls/call_service.dart';
+import 'calls/callkit.dart';
 import 'data/firestore_backend.dart';
 import 'firebase_options.dart';
 import 'push/push.dart';
@@ -84,7 +87,7 @@ class _LiveAppState extends State<LiveApp> {
       setState(() {
         _uid = r.uid;
         _error = null;
-        if (r.backend != null) _state = AppState.live(r.backend!);
+        if (r.backend != null) _state = _live(r.backend!);
       });
       Push.register(r.uid);
     } catch (e) {
@@ -92,8 +95,22 @@ class _LiveAppState extends State<LiveApp> {
     }
   }
 
+  CallKitBridge? _callKit;
+
+  /// 本番の状態を作る。本物の通話と、iPhoneの着信画面もここでつなぐ。
+  AppState _live(FirestoreBackend b) {
+    final state = AppState.live(b);
+    final calls = CallService(FirebaseFirestore.instance, b.uid, b.groupId);
+    state.calls = calls;
+    _callKit = CallKitBridge(calls, (uid) => state.members.where((m) => m.id == uid).firstOrNull?.name ?? 'メンバー')
+      ..start();
+    return state;
+  }
+
   @override
   void dispose() {
+    _callKit?.dispose();
+    _state?.calls?.dispose();
     _state?.dispose();
     super.dispose();
   }
@@ -131,7 +148,7 @@ class _LiveAppState extends State<LiveApp> {
                   myName: myName,
                   plannedMinute: plannedMinute,
                 );
-                setState(() => _state = AppState.live(b));
+                setState(() => _state = _live(b));
               },
               onJoin: ({required code, required myName, required plannedMinute}) async {
                 final b = await FirestoreBackend.joinGroup(
@@ -141,7 +158,7 @@ class _LiveAppState extends State<LiveApp> {
                   plannedMinute: plannedMinute,
                 );
                 if (b == null) return false;
-                setState(() => _state = AppState.live(b));
+                setState(() => _state = _live(b));
                 return true;
               },
             ),
