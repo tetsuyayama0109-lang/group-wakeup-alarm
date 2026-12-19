@@ -149,13 +149,13 @@ class _Bubble extends StatelessWidget {
       return Center(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          decoration: BoxDecoration(color: const Color(0xFF1A2340), borderRadius: BorderRadius.circular(999)),
+          decoration: BoxDecoration(color: AppColors.neutralBg, borderRadius: BorderRadius.circular(999)),
           child: Text(message.text, style: const TextStyle(fontSize: 12, color: AppColors.neutralFg)),
         ),
       );
     }
     final mine = message.from == state.myId;
-    final bg = mine ? AppColors.accent : const Color(0xFF1F2945);
+    final bg = mine ? AppColors.accent : const Color(0x14FFFFFF);
     final fg = mine ? AppColors.onAccent : AppColors.text;
     final body = message.kind == ChatKind.voice
         ? Row(
@@ -195,7 +195,7 @@ class _Bubble extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 6),
-            Text(time, style: const TextStyle(fontSize: 10, color: Color(0xFF7F89A6))),
+            Text(time, style: const TextStyle(fontSize: 10, color: AppColors.muted)),
           ],
         ),
       ],

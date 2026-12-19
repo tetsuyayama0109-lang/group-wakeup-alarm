@@ -23,60 +23,68 @@ class GroupScreen extends StatelessWidget {
     final state = AppScope.of(context);
     void open(Widget screen) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
 
+    bool isMe(Member m) => m.id == state.myId;
+    final late = state.members.where((m) => m.status == WakeStatus.sleeping).length;
+    int rank(Member m) => switch (m.status) {
+      WakeStatus.sleeping => isMe(m) ? 1 : 0,
+      WakeStatus.beforeAlarm => 2,
+      WakeStatus.awake => 3,
+    };
+    final ordered = [...state.members]..sort((a, b) => rank(a).compareTo(rank(b)));
+
     return Scaffold(
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
             Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${state.groupName} · ${state.members.length}人',
-                        style: const TextStyle(color: AppColors.muted, fontSize: 13),
-                      ),
-                      const Text('今朝のみんな', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
-                      if (state.inviteCode != null)
-                        InkWell(
-                          onTap: () {
-                            Clipboard.setData(ClipboardData(text: state.inviteCode!));
-                            showToast(context, '招待コードをコピーしました。友だちに送ってください');
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Text(
-                              '招待コード ${state.inviteCode}（タップでコピー）',
-                              style: const TextStyle(
-                                color: AppColors.accent,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: state.groupName,
+                          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
                         ),
-                    ],
+                        TextSpan(
+                          text: '　${state.members.length}人',
+                          style: const TextStyle(color: AppColors.muted, fontSize: 13),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      formatMinute(state.nowMinute),
-                      style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w700),
+                if (state.inviteCode != null)
+                  OutlinedButton(
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: state.inviteCode!));
+                      showToast(context, '招待コードをコピーしました。友だちに送ってください');
+                    },
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(44, 36),
+                      backgroundColor: Colors.transparent,
+                      foregroundColor: AppColors.accent,
+                      side: const BorderSide(color: Color(0x885CF2D6)),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
                     ),
-                    Text(
-                      '${state.awakeCount}/${state.members.length}人 起きた',
-                      style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                    child: Text(
+                      '招待コード ${state.inviteCode}',
+                      style: const TextStyle(fontFamily: numberFont, fontSize: 13),
                     ),
-                  ],
-                ),
+                  ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
+            Center(
+              child: WakeRing(
+                time: formatMinute(state.nowMinute),
+                awake: state.awakeCount,
+                total: state.members.length,
+                late: late,
+              ),
+            ),
+            const SizedBox(height: 14),
             Row(
               children: [
                 _NavTile(icon: Icons.chat_bubble_outline, label: 'チャット', onTap: () => open(const ChatScreen())),
@@ -85,17 +93,32 @@ class GroupScreen extends StatelessWidget {
                 _NavTile(icon: Icons.library_music_outlined, label: 'ライブラリ', onTap: () => open(const LibraryScreen())),
               ],
             ),
-            const SizedBox(height: 12),
-            if (state.hasMe) _MemberCard(member: state.me) else const Center(child: CircularProgressIndicator()),
-            for (final m in state.others) ...[
-              const SizedBox(height: 8),
-              _MemberCard(
-                member: m,
-                onVoice: () => open(RecordScreen(memberId: m.id)),
-                onCall: () => open(CallScreen(memberId: m.id)),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(4, 16, 4, 8),
+              child: Text(
+                '今朝のみんな',
+                style: TextStyle(color: AppColors.muted, fontSize: 13, fontWeight: FontWeight.w700),
               ),
+            ),
+            if (!state.hasMe) const Center(child: CircularProgressIndicator()),
+            for (final m in ordered) ...[
+              if (isMe(m))
+                _MemberCard(
+                  member: m,
+                  onWake: () {
+                    state.wakeUp();
+                    showToast(context, 'おはよう！みんなに「起きた」と通知しました');
+                  },
+                )
+              else
+                _MemberCard(
+                  member: m,
+                  onVoice: () => open(RecordScreen(memberId: m.id)),
+                  onCall: () => open(CallScreen(memberId: m.id)),
+                ),
+              const SizedBox(height: 8),
             ],
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
             const Text(
               '寝ている側の画面（デモ）',
               textAlign: TextAlign.center,
@@ -140,9 +163,11 @@ class _NavTile extends StatelessWidget {
         child: OutlinedButton(
           onPressed: onTap,
           style: OutlinedButton.styleFrom(
-            minimumSize: const Size(44, 56),
+            minimumSize: const Size(44, 62),
             padding: EdgeInsets.zero,
             backgroundColor: AppColors.card,
+            side: const BorderSide(color: AppColors.cardLine),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -159,44 +184,66 @@ class _NavTile extends StatelessWidget {
 }
 
 class _MemberCard extends StatelessWidget {
-  const _MemberCard({required this.member, this.onVoice, this.onCall});
+  const _MemberCard({required this.member, this.onVoice, this.onCall, this.onWake});
 
   final Member member;
   final VoidCallback? onVoice;
   final VoidCallback? onCall;
+  final VoidCallback? onWake;
+
+  bool get _late => member.status == WakeStatus.sleeping;
 
   String get _note {
     final base = switch (member.status) {
       WakeStatus.awake => '${formatMinute(member.wokeMinute!)}に起きた',
-      _ => '${formatMinute(member.plannedMinute)}予定',
+      WakeStatus.sleeping => '寝坊中 · ${formatMinute(member.plannedMinute)}予定',
+      WakeStatus.beforeAlarm => '${formatMinute(member.plannedMinute)}に起きる予定',
     };
-    return member.voicesReceived > 0 ? '$base · 声${member.voicesReceived}件' : base;
+    return member.voicesReceived > 0 && member.status != WakeStatus.awake ? '$base · 声${member.voicesReceived}件' : base;
   }
 
   @override
   Widget build(BuildContext context) {
-    final sleeping = member.status == WakeStatus.sleeping && onVoice != null;
+    final awake = member.status == WakeStatus.awake;
+    final noteColor = awake ? AppColors.accent : (_late ? AppColors.late : AppColors.muted);
     return AppCard(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.all(12),
+      borderColor: _late ? AppColors.lateLine : null,
+      background: _late ? AppColors.lateBg : null,
       child: Column(
         children: [
           Row(
             children: [
-              Avatar(member.initial),
+              Avatar(member.initial, size: 42, highlight: awake, ringed: _late),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(member.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                    Text(_note, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                    Text(member.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                    Text(
+                      _note,
+                      style: TextStyle(
+                        color: noteColor,
+                        fontSize: 13,
+                        fontWeight: awake || _late ? FontWeight.w700 : FontWeight.w400,
+                      ),
+                    ),
                   ],
                 ),
               ),
-              StatusPill(member.status),
+              if (onWake != null && !awake)
+                OutlinedButton(onPressed: onWake, child: const Text('起きた！'))
+              else if (awake)
+                const Text(
+                  '☀ 起きた',
+                  style: TextStyle(color: AppColors.accent, fontWeight: FontWeight.w700, fontSize: 13),
+                )
+              else if (!_late)
+                StatusPill(member.status),
             ],
           ),
-          if (sleeping) ...[
+          if (_late && onVoice != null) ...[
             const SizedBox(height: 10),
             Row(
               children: [
@@ -208,10 +255,12 @@ class _MemberCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: onCall,
-                  icon: const Icon(Icons.call_outlined, size: 18),
-                  label: const Text('電話'),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onCall,
+                    icon: const Icon(Icons.call_outlined, size: 18),
+                    label: const Text('電話'),
+                  ),
                 ),
               ],
             ),

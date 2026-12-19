@@ -28,7 +28,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         onPressed: () => showModalBottomSheet<void>(
           context: context,
           isScrollControlled: true,
-          backgroundColor: AppColors.background,
+          backgroundColor: const Color(0xFF0E1D22),
           builder: (_) => AppScope(state: state, child: const NewRecordingSheet()),
         ),
         backgroundColor: AppColors.accent,
@@ -90,7 +90,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             state.setGroupClip(c.id);
                             showToast(context, '「${c.title}」をグループの目覚まし音にしました');
                           },
-                          child: const Text('グループの音にする'),
+                          child: const Text('グループの音に'),
                         ),
                       ),
                       const SizedBox(width: 8),
