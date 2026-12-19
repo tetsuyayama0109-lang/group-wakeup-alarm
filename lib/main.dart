@@ -35,6 +35,7 @@ class GroupWakeupApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
         locale: const Locale('ja'),
+        builder: (context, child) => GlowBackground(child: child!),
         home: const GroupScreen(),
       ),
     );
@@ -88,6 +89,7 @@ class _LiveAppState extends State<LiveApp> {
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       locale: const Locale('ja'),
+      builder: (context, child) => GlowBackground(child: child!),
       home: _error != null
           ? Scaffold(
               body: Center(

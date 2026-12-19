@@ -14,7 +14,6 @@ class CallScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final target = AppScope.of(context).member(memberId);
     return Scaffold(
-      backgroundColor: const Color(0xFF0A0F1E),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 72, 24, 40),

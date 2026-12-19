@@ -84,6 +84,8 @@ void main() {
 
     await tester.pumpWidget(GroupWakeupApp(state: AppState()));
     for (final label in ['チャット', '記録', '世界', 'ライブラリ', 'アラーム画面', '着信画面']) {
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: label);

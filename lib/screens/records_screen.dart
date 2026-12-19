@@ -134,7 +134,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
           const Spacer(),
           const _Legend(color: AppColors.green, label: '時間どおり'),
           const SizedBox(width: 12),
-          const _Legend(color: AppColors.accent, label: '寝坊'),
+          const _Legend(color: AppColors.late, label: '寝坊'),
         ],
       ),
       const SizedBox(height: 10),
@@ -187,7 +187,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
                           height: 6,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: late == null ? Colors.transparent : (late ? AppColors.accent : AppColors.green),
+                            color: late == null ? Colors.transparent : (late ? AppColors.late : AppColors.green),
                           ),
                         ),
                       ],
@@ -233,7 +233,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
                       r.minute == null ? 'まだ' : '${formatMinute(r.minute!)}${r.late ? ' 寝坊' : ''}',
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
-                        color: r.minute == null ? AppColors.muted : (r.late ? AppColors.accent : AppColors.green),
+                        color: r.minute == null ? AppColors.muted : (r.late ? AppColors.late : AppColors.green),
                       ),
                     ),
                   ],

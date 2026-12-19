@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import 'call_screen.dart';
 
@@ -10,14 +11,13 @@ class IncomingCallScreen extends StatelessWidget {
 
   final String callerId;
 
-  static const _muted = Color(0xFFA8D8BF);
+  static const _muted = AppColors.alarmMuted;
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final caller = state.member(callerId);
     return Scaffold(
-      backgroundColor: const Color(0xFF10241C),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 56, 24, 40),
@@ -33,12 +33,12 @@ class IncomingCallScreen extends StatelessWidget {
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: const Color(0xFF173328), borderRadius: BorderRadius.circular(16)),
+                decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(20)),
                 child: Column(
                   children: [
                     Text('${caller.name}の声が聞こえています', style: const TextStyle(fontWeight: FontWeight.w700)),
                     const SizedBox(height: 10),
-                    const Waveform(color: Color(0xFF7BE0A8)),
+                    const Waveform(color: AppColors.accent),
                     const SizedBox(height: 10),
                     const Text('出なくても声はスピーカーから流れます', style: TextStyle(color: _muted, fontSize: 12)),
                   ],
@@ -49,7 +49,7 @@ class IncomingCallScreen extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
                   RoundCallButton(
-                    color: const Color(0xFFE5484D),
+                    color: AppColors.danger,
                     icon: Icons.call_end,
                     label: '拒否',
                     onTap: () {
@@ -58,7 +58,7 @@ class IncomingCallScreen extends StatelessWidget {
                     },
                   ),
                   RoundCallButton(
-                    color: const Color(0xFF30A46C),
+                    color: AppColors.accent,
                     icon: Icons.call,
                     label: '応答',
                     onTap: () {
