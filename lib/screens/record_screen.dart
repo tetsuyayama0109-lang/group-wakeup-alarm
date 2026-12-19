@@ -3,8 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-
-enum _Rec { idle, recording, done }
+import '../widgets/recorder.dart';
 
 /// 寝ている人へ目覚ましボイスを送る。新しく録音するか、ライブラリから選ぶ。
 class RecordScreen extends StatefulWidget {
@@ -18,7 +17,7 @@ class RecordScreen extends StatefulWidget {
 
 class _RecordScreenState extends State<RecordScreen> {
   int _tab = 0;
-  _Rec _rec = _Rec.idle;
+  RecorderPhase _rec = RecorderPhase.idle;
 
   @override
   Widget build(BuildContext context) {
@@ -52,47 +51,17 @@ class _RecordScreenState extends State<RecordScreen> {
                   style: TextStyle(color: AppColors.muted, fontSize: 13, height: 1.6),
                 ),
                 Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Semantics(
-                        button: true,
-                        label: _rec == _Rec.recording ? '録音を停止' : '録音を開始',
-                        child: GestureDetector(
-                          onTap: () => setState(() => _rec = _rec == _Rec.recording ? _Rec.done : _Rec.recording),
-                          child: Container(
-                            width: 148,
-                            height: 148,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: _rec == _Rec.recording ? AppColors.danger : AppColors.accent,
-                              border: Border.all(
-                                color: _rec == _Rec.recording ? const Color(0xFF5A2328) : AppColors.amberBg,
-                                width: 8,
-                              ),
-                            ),
-                            child: Icon(
-                              Icons.mic_none,
-                              size: 56,
-                              color: _rec == _Rec.recording ? Colors.white : AppColors.onAccent,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      Text(switch (_rec) {
-                        _Rec.idle => 'タップして録音',
-                        _Rec.recording => '録音中… タップで停止',
-                        _Rec.done => '0:08 録音できました',
-                      }, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                      if (_rec != _Rec.idle) ...[const SizedBox(height: 16), const Waveform(maxHeight: 48)],
-                    ],
+                  child: Center(
+                    child: VoiceRecorder(phase: _rec, onToggle: () => setState(() => _rec = nextPhase(_rec))),
                   ),
                 ),
-                if (_rec == _Rec.done)
+                if (_rec == RecorderPhase.done)
                   Row(
                     children: [
-                      OutlinedButton(onPressed: () => setState(() => _rec = _Rec.idle), child: const Text('録り直す')),
+                      OutlinedButton(
+                        onPressed: () => setState(() => _rec = RecorderPhase.idle),
+                        child: const Text('録り直す'),
+                      ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: FilledButton(

@@ -68,9 +68,22 @@ class AppState extends ChangeNotifier {
   /// 新しく録音した声を送る。ライブラリにも保存する。
   VoiceClip sendNewRecording(String memberId, {int seconds = 8}) {
     final target = member(memberId);
-    final clip = VoiceClip(id: 'c${++_clipSeq}', title: '${target.name}さんへの録音', seconds: seconds, by: me.name);
-    clips.add(clip);
+    final clip = _addClip('${target.name}さんへの録音', seconds);
     _deliver(target, clip);
+    return clip;
+  }
+
+  /// 送らずにライブラリへ保存する。タイトルが空なら「新しい録音 N」。
+  VoiceClip saveRecording({String title = '', int seconds = 8}) {
+    final t = title.trim();
+    final clip = _addClip(t.isEmpty ? '新しい録音 ${_clipSeq + 1}' : t, seconds);
+    notifyListeners();
+    return clip;
+  }
+
+  VoiceClip _addClip(String title, int seconds) {
+    final clip = VoiceClip(id: 'c${++_clipSeq}', title: title, seconds: seconds, by: me.name);
+    clips.add(clip);
     return clip;
   }
 
