@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'data/firestore_backend.dart';
 import 'firebase_options.dart';
+import 'push/push.dart';
 import 'screens/home_shell.dart';
 import 'screens/onboarding_screen.dart';
 import 'state/app_state.dart';
@@ -85,6 +86,7 @@ class _LiveAppState extends State<LiveApp> {
         _error = null;
         if (r.backend != null) _state = AppState.live(r.backend!);
       });
+      Push.register(r.uid);
     } catch (e) {
       setState(() => _error = e);
     }
