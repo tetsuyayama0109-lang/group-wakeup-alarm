@@ -1,9 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../audio/voice_io.dart';
 import '../platform/wake_lock.dart';
 import '../state/app_state.dart';
 import '../state/models.dart';
@@ -33,8 +31,7 @@ class _SleepScreenState extends State<SleepScreen> {
     super.initState();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _check());
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // ブラウザは、タップの直後でないと音を出させてくれない。開いたタップのうちに無音を一度鳴らしておく。
-      _state.voice.play(wavFromPcm16(Uint8List(200)));
+      _state.armAlarm();
       _keepOn();
       _check();
     });
@@ -49,18 +46,21 @@ class _SleepScreenState extends State<SleepScreen> {
     if (!mounted) return;
     // 画面を切り替えると「画面を消さない」が外れることがあるので、30秒ごとにかけ直す。
     if (++_tick % 30 == 0) _keepOn();
+    // 音を鳴らせる状態が切れないように、20秒ごとに聞こえない音を流す
+    if (_tick % 20 == 0) _state.voice.keepAlive();
     setState(() {});
     if (_ringing || !_state.alarmDue) return;
     _ringing = true;
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AlarmScreen()));
     _ringing = false;
-    if (mounted && _state.alarmStoppedToday) Navigator.of(context).pop();
+    if (mounted && _state.alarmStopped) Navigator.of(context).pop();
   }
 
   @override
   void dispose() {
     _timer?.cancel();
     releaseScreen();
+    _state.disarmAlarm();
     super.dispose();
   }
 
@@ -88,7 +88,7 @@ class _SleepScreenState extends State<SleepScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                state.alarmOn ? '${formatMinute(at)} に鳴ります' : 'アラームはオフです',
+                state.alarmOn ? '${_dayLabel(state)}${formatMinute(at)} に鳴ります' : 'アラームはオフです',
                 style: const TextStyle(color: AppColors.accent, fontSize: 18, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 12),
@@ -109,6 +109,7 @@ class _SleepScreenState extends State<SleepScreen> {
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: () {
+                        state.voice.unlock();
                         state.ringOnce();
                         showToast(context, '聞こえる音量か確かめてください');
                       },
@@ -174,4 +175,12 @@ class _Tips extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 鳴るのが明日なら「明日 」を付ける。
+String _dayLabel(AppState state) {
+  final t = state.alarmTarget;
+  if (t == null) return '';
+  final n = state.now;
+  return (t.year == n.year && t.month == n.month && t.day == n.day) ? '' : '明日 ';
 }

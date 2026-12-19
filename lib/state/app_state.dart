@@ -64,7 +64,11 @@ class AppState extends ChangeNotifier {
   List<RemoteVoice> _voicesToMe = const [];
   List<WakeLog> _wakeLogs = const [];
 
-  final DateTime? _fixedNow;
+  DateTime? _fixedNow;
+
+  /// テスト用：時計を進める。
+  @visibleForTesting
+  set debugNow(DateTime t) => _fixedNow = t;
   final GroupBackend? backend;
   final String myId;
   String groupName = '朝活チーム';
@@ -313,7 +317,7 @@ class AppState extends ChangeNotifier {
 
   void wakeUp() {
     _stoppedOn = now;
-    snoozeUntil = null;
+    _snoozeAt = null;
     if (me.status == WakeStatus.awake) return;
     me
       ..status = WakeStatus.awake
@@ -336,14 +340,51 @@ class AppState extends ChangeNotifier {
   /// アラームのオン・オフ（この端末だけの設定）。
   bool alarmOn = true;
 
-  /// 「あと5分」で次に鳴らす時刻（0:00からの分）。
-  int? snoozeUntil;
+  /// 「あと5分」で次に鳴らす時刻。
+  DateTime? _snoozeAt;
 
-  /// アラームを止めた日。
+  /// 「あと5分」で次に鳴らす時刻（0:00からの分）。表示用。
+  int? get snoozeUntil {
+    final t = _snoozeAt;
+    return t == null ? null : t.hour * 60 + t.minute;
+  }
+
+  /// おやすみモードにした時刻。アラームは、おやすみモード中だけ鳴る。
+  DateTime? _armedAt;
+
+  /// アラームを止めた（起きた）時刻。
   DateTime? _stoppedOn;
-  bool get alarmStoppedToday {
-    final d = _stoppedOn;
-    return d != null && d.year == now.year && d.month == now.month && d.day == now.day;
+
+  /// おやすみモードにしてから、アラームを止めたか。
+  bool get alarmStopped {
+    final s = _stoppedOn, a = _armedAt;
+    return s != null && (a == null || s.isAfter(a));
+  }
+
+  /// おやすみモードにする。この時刻のあとに来る「起きる時刻」に鳴る。
+  /// その日にすでに「起きた！」を押していても、もう一度鳴らせる。
+  void armAlarm() {
+    _armedAt = now;
+    _snoozeAt = null;
+    notifyListeners();
+  }
+
+  void disarmAlarm() {
+    _armedAt = null;
+    _snoozeAt = null;
+  }
+
+  /// 次に鳴らす時刻。おやすみモードでなければ null。
+  DateTime? get alarmTarget {
+    final a = _armedAt;
+    if (a == null || !hasMe) return null;
+    final snooze = _snoozeAt;
+    if (snooze != null) return snooze;
+    final m = me.plannedMinute;
+    var t = DateTime(a.year, a.month, a.day, m ~/ 60, m % 60);
+    // おやすみモードにした分より前なら、次の日のその時刻
+    if (t.isBefore(DateTime(a.year, a.month, a.day, a.hour, a.minute))) t = t.add(const Duration(days: 1));
+    return t;
   }
 
   void setAlarmTime(int minute) {
@@ -352,8 +393,7 @@ class AppState extends ChangeNotifier {
     if (m.status != WakeStatus.awake) {
       m.status = nowMinute >= minute ? WakeStatus.sleeping : WakeStatus.beforeAlarm;
     }
-    snoozeUntil = null;
-    _stoppedOn = null;
+    _snoozeAt = null;
     _send((b) => b.setPlannedMinute(minute));
     notifyListeners();
   }
@@ -363,16 +403,16 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// いま鳴らすべきか。起床時刻（または「あと5分」の時刻）から2時間のあいだだけ鳴る。
+  /// いま鳴らすべきか。おやすみモード中に、鳴らす時刻から2時間のあいだだけ鳴る。
   bool get alarmDue {
-    if (!alarmOn || !hasMe || alarmStoppedToday || me.status == WakeStatus.awake) return false;
-    final at = snoozeUntil ?? me.plannedMinute;
-    final diff = (nowMinute - at) % (24 * 60);
-    return diff >= 0 && diff < 120;
+    final t = alarmTarget;
+    if (!alarmOn || t == null || alarmStopped) return false;
+    final n = now;
+    return !n.isBefore(t) && n.isBefore(t.add(const Duration(hours: 2)));
   }
 
   void snooze() {
-    snoozeUntil = nowMinute + 5;
+    _snoozeAt = now.add(const Duration(minutes: 5));
     _addMessage(ChatKind.system, '$_meLabelが「あと5分」を押しました');
   }
 

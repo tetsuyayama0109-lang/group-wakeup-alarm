@@ -83,7 +83,14 @@ class GroupScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            if (state.hasMe) _AlarmCard(onSleep: () => open(const SleepScreen())),
+            if (state.hasMe)
+              _AlarmCard(
+                onSleep: () {
+                  // iPhoneでは、このタップのうちに音を鳴らせる状態にしておく
+                  state.voice.unlock();
+                  open(const SleepScreen());
+                },
+              ),
             const SizedBox(height: 12),
             Center(
               child: WakeRing(

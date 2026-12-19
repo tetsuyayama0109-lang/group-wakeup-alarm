@@ -134,21 +134,46 @@ void main() {
     expect(wavSeconds(wav), 5);
   });
 
-  test('アラームは起きる時刻から鳴り、起きた・オフ・時刻前なら鳴らない', () {
-    final s = AppState(voice: FakeVoiceIO()); // 今は7:12、あなたは7:10起き
+  test('アラームはおやすみモード中だけ、次に来る起きる時刻に鳴る', () {
+    final s = AppState(voice: FakeVoiceIO()); // 今は7:12
+    s.setAlarmTime(7 * 60 + 30);
+    expect(s.alarmDue, isFalse); // おやすみモードでない
+    s.armAlarm();
+    expect(s.alarmDue, isFalse); // 7:30はまだ
+    s.debugNow = DateTime(2026, 12, 20, 7, 29, 59);
+    expect(s.alarmDue, isFalse);
+    s.debugNow = DateTime(2026, 12, 20, 7, 30);
     expect(s.alarmDue, isTrue);
     s.setAlarmOn(false);
     expect(s.alarmDue, isFalse);
     s.setAlarmOn(true);
-    s.setAlarmTime(7 * 60 + 30);
-    expect(s.alarmDue, isFalse);
-    expect(s.me.status, WakeStatus.beforeAlarm);
-    s.setAlarmTime(7 * 60);
-    expect(s.alarmDue, isTrue);
     s.snooze();
     expect(s.alarmDue, isFalse);
+    s.debugNow = DateTime(2026, 12, 20, 7, 35);
+    expect(s.alarmDue, isTrue);
     s.wakeUp();
     expect(s.alarmDue, isFalse);
+    expect(s.alarmStopped, isTrue);
+  });
+
+  test('その日に「起きた！」を押したあとでも、おやすみモードにすれば次の時刻に鳴る', () {
+    final s = AppState(voice: FakeVoiceIO()); // 今は7:12
+    s.wakeUp();
+    s.setAlarmTime(7 * 60 + 20);
+    s.armAlarm();
+    expect(s.alarmStopped, isFalse);
+    s.debugNow = DateTime(2026, 12, 20, 7, 20);
+    expect(s.alarmDue, isTrue);
+  });
+
+  test('過ぎた時刻でおやすみモードにすると、次の日のその時刻に鳴る', () {
+    final s = AppState(voice: FakeVoiceIO()); // 今は7:12
+    s.setAlarmTime(7 * 60);
+    s.armAlarm();
+    expect(s.alarmDue, isFalse);
+    expect(s.alarmTarget, DateTime(2026, 12, 21, 7));
+    s.debugNow = DateTime(2026, 12, 21, 7, 0, 30);
+    expect(s.alarmDue, isTrue);
   });
 
   test('声がないときは電子音（3秒）が鳴る', () {
