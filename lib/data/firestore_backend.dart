@@ -158,9 +158,12 @@ class FirestoreBackend implements GroupBackend {
       _group.collection('members').doc(uid).update({'wokeAt': Timestamp.fromDate(at)});
 
   @override
-  Future<void> logWake(DateTime at, int plannedMinute) {
+  Future<void> logWake(DateTime at, int plannedMinute) async {
     final day = dayKey(at);
-    return _group.collection('wakes').doc('${uid}_$day').set({
+    final ref = _group.collection('wakes').doc('${uid}_$day');
+    // 1日1件だけ記録する。同じ日に2回目の「起きた！」を押しても、最初の記録を残す
+    if ((await ref.get()).exists) return;
+    await ref.set({
       'uid': uid,
       'day': day,
       'minute': at.hour * 60 + at.minute,
