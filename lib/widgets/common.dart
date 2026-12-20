@@ -48,6 +48,7 @@ class StatusPill extends StatelessWidget {
       WakeStatus.awake => ('起きた', AppColors.greenBg, AppColors.accent),
       WakeStatus.sleeping => ('寝坊中', AppColors.amberBg, AppColors.late),
       WakeStatus.beforeAlarm => ('アラーム前', AppColors.neutralBg, AppColors.neutralFg),
+      WakeStatus.noRecord => ('記録なし', AppColors.neutralBg, AppColors.neutralFg),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

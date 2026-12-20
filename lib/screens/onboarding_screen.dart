@@ -30,6 +30,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    // 招待リンク（?code=XXXXXX）から開いたら、「招待コードで入る」にコードを入れておく
+    final code = Uri.base.queryParameters['code']?.trim().toUpperCase();
+    if (code != null && code.isNotEmpty) {
+      _mode = 1;
+      _code.text = code;
+    }
+  }
+
+  void _clearError(String _) {
+    if (_error != null) setState(() => _error = null);
+  }
+
+  @override
   void dispose() {
     _name.dispose();
     _group.dispose();
@@ -77,6 +92,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             const SizedBox(height: 28),
             TextField(
               controller: _name,
+              onChanged: _clearError,
               decoration: const InputDecoration(labelText: 'あなたの名前', border: OutlineInputBorder()),
             ),
             const SizedBox(height: 16),
@@ -109,11 +125,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             if (_mode == 0)
               TextField(
                 controller: _group,
+                onChanged: _clearError,
                 decoration: const InputDecoration(labelText: 'グループ名（例：朝活チーム）', border: OutlineInputBorder()),
               )
             else
               TextField(
                 controller: _code,
+                onChanged: _clearError,
                 textCapitalization: TextCapitalization.characters,
                 decoration: const InputDecoration(labelText: '招待コード（6文字）', border: OutlineInputBorder()),
               ),
