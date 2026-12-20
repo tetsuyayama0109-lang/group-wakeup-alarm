@@ -25,7 +25,11 @@ class TalkButton extends StatelessWidget {
         if (context.mounted) {
           showToast(
             context,
-            sent ? (to == null ? 'みんなに届けました' : '${state.memberName(to)}さんに届けました') : '短すぎたので送りませんでした（1秒以上話してください）',
+            !sent
+                ? '短すぎたので送りませんでした（1秒以上話してください）'
+                : state.lastTalkLive
+                ? '話すのを終えました'
+                : (to == null ? 'みんなに届けました' : '${state.memberName(to)}さんに届けました'),
           );
         }
       } else if (!busy) {
@@ -61,6 +65,6 @@ String talkHint(AppState state, {String? to}) {
   final who = to == null ? 'みんな' : '${state.memberName(to)}さん';
   final live = state.liveListeners;
   if (!mine) return 'タップで話し始めます。$whoのスマホから、そのまま声が流れます';
-  if (live > 0) return '${to == null ? '$live人' : who}にリアルタイムで届いています。もう一度タップで終わります';
+  if (live > 0) return '${to == null ? '$live人' : who}に声が流れています。もう一度タップで終わります';
   return '話しています…もう一度タップで$whoに届きます（最大${AppState.maxTalkSeconds}秒）';
 }

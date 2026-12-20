@@ -409,20 +409,38 @@ class AppState extends ChangeNotifier {
     final ok = await voice.start();
     talking = ok;
     talkingTo = ok ? to : null;
-    // アプリを開いている相手には、話している声をその場で流す
-    if (ok) live?.start(to == null ? [for (final m in others) m.id] : [to]);
+    _recording = ok;
+    _pendingWav = null;
+    // アプリを開いている相手には、話している声をその場で流し続ける（押し直すまで）
+    if (ok) live?.start(_targets(to));
     _talkLimit?.cancel();
-    if (ok) {
-      _talkLimit = Timer(const Duration(seconds: maxTalkSeconds), () async {
-        final sent = await endTalk();
-        _autoSent.add(sent);
-      });
-    }
+    if (ok) _talkLimit = Timer(const Duration(seconds: maxTalkSeconds), _onTalkLimit);
     notifyListeners();
     return ok;
   }
 
-  /// 話し終えた。1秒以上あれば送る。送れたら true。
+  List<String> _targets(String? to) => to == null ? [for (final m in others) m.id] : [to];
+
+  bool _recording = false;
+  Uint8List? _pendingWav;
+
+  /// 直前の話が、全員にリアルタイムで届いたか（録音は送っていない）。
+  bool lastTalkLive = false;
+
+  /// 録音で届けられるのは30秒まで。リアルタイムでつながっていれば、そのまま話し続けられる。
+  Future<void> _onTalkLimit() async {
+    if (!talking) return;
+    if (liveListeners > 0) {
+      // つながっていない人のために、最初の30秒の録音だけ取っておく
+      _recording = false;
+      _pendingWav = await voice.stop();
+      return;
+    }
+    final sent = await endTalk();
+    _autoSent.add(sent);
+  }
+
+  /// 話し終えた。リアルタイムで届かなかった人がいれば、録音（1秒以上）を送る。届けられたら true。
   Future<bool> endTalk() async {
     if (!talking) return false;
     _talkLimit?.cancel();
@@ -430,11 +448,17 @@ class AppState extends ChangeNotifier {
     talking = false;
     talkingTo = null;
     notifyListeners();
-    await live?.stop();
-    final wav = await voice.stop();
-    if (wav == null) return false;
+    final heard = await live?.stop() ?? const <String>{};
+    final wav = _recording ? await voice.stop() : _pendingWav;
+    _recording = false;
+    _pendingWav = null;
+    final targets = _targets(to);
+    lastTalkLive = targets.isNotEmpty && targets.every(heard.contains);
+    // 全員がリアルタイムで聞いていたら、録音は送らない
+    if (lastTalkLive) return true;
+    if (wav == null) return heard.isNotEmpty;
     final sec = wavSeconds(wav).clamp(0, maxTalkSeconds);
-    if (sec < 1) return false;
+    if (sec < 1) return heard.isNotEmpty;
     if (to == null) {
       _send((b) => b.sendTalk(wav, sec));
     } else {

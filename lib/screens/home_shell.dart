@@ -8,6 +8,7 @@ import '../state/app_state.dart';
 import '../state/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/mic_help.dart';
 import 'chat_screen.dart';
 import 'group_screen.dart';
 import 'library_screen.dart';
@@ -48,7 +49,6 @@ class HomeShellState extends State<HomeShell> {
   StreamSubscription<bool>? _autoSent;
   StreamSubscription<Talk>? _direct;
   StreamSubscription<String>? _voice;
-  ValueNotifier<String?>? _speaking;
 
   @override
   void didChangeDependencies() {
@@ -59,12 +59,11 @@ class HomeShellState extends State<HomeShell> {
     _autoSent?.cancel();
     _direct?.cancel();
     _voice?.cancel();
-    _speaking?.removeListener(_onSpeaking);
     _state = s;
     _voice = s.incomingVoice.listen((from) {
       if (mounted) showToast(context, '${s.memberName(from)}さんから声が届きました');
     });
-    _speaking = s.live?.speaking?..addListener(_onSpeaking);
+
     _incoming = s.incomingChat.listen(_onIncoming);
     _autoSent = s.talkAutoSent.listen((sent) {
       if (mounted && sent) showToast(context, '${AppState.maxTalkSeconds}秒たったので、ここまでを送りました');
@@ -72,13 +71,6 @@ class HomeShellState extends State<HomeShell> {
     _direct = s.incomingDirect.listen((t) {
       if (mounted) showToast(context, '${s.memberName(t.from)}さんから、あなただけに声が届きました');
     });
-  }
-
-  /// だれかがリアルタイムで話し始めたら知らせる
-  void _onSpeaking() {
-    final who = _speaking?.value;
-    if (who == null || !mounted) return;
-    showToast(context, '${_state?.memberName(who) ?? 'メンバー'}さんが話しています');
   }
 
   /// チャット以外の画面を見ているときに届いたら、上にお知らせを出す
@@ -96,7 +88,6 @@ class HomeShellState extends State<HomeShell> {
   @override
   void dispose() {
     _voice?.cancel();
-    _speaking?.removeListener(_onSpeaking);
     _incoming?.cancel();
     _autoSent?.cancel();
     _direct?.cancel();
@@ -114,6 +105,7 @@ class HomeShellState extends State<HomeShell> {
         child: Scaffold(
           body: Column(
             children: [
+              if (state.live case final live?) _LiveBar(live.speaking),
               if (state.lastError != null)
                 SafeArea(
                   bottom: false,
@@ -197,6 +189,58 @@ class HomeShellState extends State<HomeShell> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// だれかがトランシーバーで話しているあいだ、上に出す帯。「話し返す」で電話のように会話できる。
+class _LiveBar extends StatelessWidget {
+  const _LiveBar(this.speaking);
+
+  final ValueNotifier<String?> speaking;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<String?>(
+      valueListenable: speaking,
+      builder: (context, who, _) {
+        if (who == null) return const SizedBox.shrink();
+        final state = AppScope.of(context);
+        final replying = state.talking && (state.talkingTo == who || state.talkingTo == null);
+        return SafeArea(
+          bottom: false,
+          child: Material(
+            color: AppColors.accent.withValues(alpha: 0.16),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.graphic_eq, color: AppColors.accent),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      replying ? '${state.memberName(who)}さんと話しています' : '${state.memberName(who)}さんが話しています',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: replying ? AppColors.late : AppColors.accent),
+                    onPressed: () async {
+                      if (replying) {
+                        await state.endTalk();
+                      } else if (!await state.startTalk(to: who) && context.mounted) {
+                        await showMicHelp(context);
+                      }
+                    },
+                    icon: Icon(replying ? Icons.call_end : Icons.mic, size: 18),
+                    label: Text(replying ? '話すのをやめる' : '話し返す'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
