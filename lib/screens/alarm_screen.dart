@@ -19,7 +19,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
   late final AppState _state = AppScope.of(context);
   bool _started = false;
   Timer? _loop;
-  String? _ringingId;
+  Member? _heard;
 
   @override
   void didChangeDependencies() {
@@ -32,17 +32,23 @@ class _AlarmScreenState extends State<AlarmScreen> {
     }
   }
 
-  /// 止めるまで、声（なければ電子音）をくり返し鳴らす。
+  /// 止めるまで、設定した目覚まし音をくり返し鳴らす。
+  /// 途中で声が届いたら、その声を1回流してから目覚まし音に戻る。
   void _ring() {
     if (!mounted) return;
-    _ringingId = _state.alarmVoice.clip.id;
+    final v = _state.takeRingVoice();
+    if (v != null && _state.playClip(v.clip)) {
+      setState(() => _heard = v.from);
+      _loop = Timer(Duration(seconds: v.clip.seconds + 1), _ring);
+      return;
+    }
     final seconds = _state.ringOnce();
     _loop = Timer(Duration(seconds: seconds + 2), _ring);
   }
 
-  /// 鳴っている最中に新しい声が届いたら、今の音を止めて、すぐその声に切り替える。
+  /// 鳴っている最中に新しい声が届いたら、今の音を止めて、すぐその声を流す。
   void _onState() {
-    if (!mounted || _state.alarmVoice.clip.id == _ringingId) return;
+    if (!mounted || !_state.hasRingVoice) return;
     _loop?.cancel();
     _state.voice.stopPlayback();
     _ring();
@@ -51,6 +57,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
   @override
   void dispose() {
     _state.alarmRinging = false;
+    _state.takeRingVoice();
     _state.removeListener(_onState);
     _loop?.cancel();
     _state.voice.stopPlayback();
@@ -61,7 +68,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final alarm = state.alarmVoice;
-    final sender = alarm.from;
+    final sender = _heard;
     return Scaffold(
       backgroundColor: AppColors.alarmBg,
       body: SafeArea(
@@ -93,7 +100,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                sender == null ? 'グループの目覚まし音「${alarm.clip.title}」' : '${sender.name}さんの声が鳴っています',
+                                sender == null ? 'グループの目覚まし音「${alarm.clip.title}」' : '${sender.name}さんから声が届きました',
                                 style: const TextStyle(fontWeight: FontWeight.w700),
                               ),
                               Text(

@@ -126,7 +126,13 @@ class AppState extends ChangeNotifier {
       final c = clips.where((c) => c.id == v.clipId).firstOrNull;
       if (c == null || c.audio == null) continue; // 録音がまだ届いていない。届いたらもう一度ここに来る
       _playedVoices.add(key);
-      if (alarmRinging || _blocked.contains(v.from)) continue;
+      if (_blocked.contains(v.from)) continue;
+      // アラームが鳴っている最中・「あと5分」で待っている間は、アラーム画面で1回流してから元の音に戻す
+      final snoozing = _snoozeAt != null;
+      if (alarmRinging || snoozing) {
+        _ringVoice = (clip: c, from: members.where((m) => m.id == v.from).firstOrNull);
+        continue;
+      }
       playClip(c);
       _incomingVoice.add(v.from);
     }
@@ -727,14 +733,18 @@ class AppState extends ChangeNotifier {
           (clip: c, from: members.where((m) => m.id == v.from).firstOrNull, at: v.at),
   ];
 
-  /// アラームで鳴らす声：今日自分あてに届いた一番新しい声。なければグループの目覚まし音。
-  ({VoiceClip clip, Member? from}) get alarmVoice {
-    for (final v in _voicesToMe) {
-      if (now.difference(v.at) >= keepVoicesFor) continue;
-      final c = clips.where((c) => c.id == v.clipId).firstOrNull;
-      if (c != null) return (clip: c, from: members.where((m) => m.id == v.from).firstOrNull);
-    }
-    return (clip: groupClip, from: null);
+  /// アラームで鳴らす音：設定した目覚まし音に固定（届いた声で置き換えない）。
+  ({VoiceClip clip, Member? from}) get alarmVoice => (clip: groupClip, from: null);
+
+  /// アラームが鳴っている最中（または「あと5分」の間）に届いた声。アラーム画面で1回流してから、目覚まし音に戻る。
+  ({VoiceClip clip, Member? from})? _ringVoice;
+  bool get hasRingVoice => _ringVoice != null;
+
+  /// 届いた声を受け取る（受け取ったら空になる）。
+  ({VoiceClip clip, Member? from})? takeRingVoice() {
+    final v = _ringVoice;
+    _ringVoice = null;
+    return v;
   }
 
   // ---- 起床 ----

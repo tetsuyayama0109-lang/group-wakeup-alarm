@@ -401,7 +401,7 @@ class _AlarmCard extends StatelessWidget {
   }
 }
 
-/// 今日自分に届いた声。タップで聞ける。アラームの時刻には、一番新しい声で起こされる。
+/// 今日自分に届いた声。タップで聞ける。
 class _ReceivedVoices extends StatelessWidget {
   const _ReceivedVoices();
 
@@ -419,10 +419,7 @@ class _ReceivedVoices extends StatelessWidget {
             style: const TextStyle(color: AppColors.accent, fontSize: 13, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 2),
-          const Text(
-            '今朝メンバーから届いた声です。「聞く」でもう一度聞けます。アラームの時刻には、一番新しい声で起こします',
-            style: TextStyle(color: AppColors.muted, fontSize: 12),
-          ),
+          const Text('今朝メンバーから届いた声です。「聞く」でもう一度聞けます', style: TextStyle(color: AppColors.muted, fontSize: 12)),
           for (final v in voices.take(5))
             ListTile(
               contentPadding: EdgeInsets.zero,
