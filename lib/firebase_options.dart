@@ -10,13 +10,12 @@ FirebaseOptions? get currentFirebaseOptions {
 }
 
 /// iPhoneアプリ用。Firebaseコンソールで iOS アプリ（com.groupwakeup.groupWakeup）を登録して得た値。
-// TODO(ios): GoogleService-Info.plist の GOOGLE_APP_ID と API_KEY を入れる
 const iosFirebaseOptions = FirebaseOptions(
-  apiKey: 'AIzaSyDebpoyI28qKLczuP2FH74BrBVZUbKyddA',
+  apiKey: 'AIzaSyDFy5X7yvewIlIXQ9OJ4vJwIikpOHJuiQ8',
   projectId: 'group-wakeup',
   storageBucket: 'group-wakeup.firebasestorage.app',
   messagingSenderId: '321790594846',
-  appId: '1:321790594846:ios:0000000000000000000000',
+  appId: '1:321790594846:ios:e7ec547744a391154fc30f',
   iosBundleId: 'com.groupwakeup.groupWakeup',
 );
 
