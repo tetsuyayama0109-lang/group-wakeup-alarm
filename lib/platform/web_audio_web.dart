@@ -7,6 +7,49 @@ import 'package:web/web.dart' as web;
 web.AudioContext? _ctx;
 web.AudioBufferSourceNode? _current;
 
+/// 予備の鳴らし方（audio要素）。ホーム画面から開いたiPhoneでは、AudioContext が
+/// 止まったまま（interrupted）になって音が出ないことがあるため、そのときはこちらで鳴らす。
+/// タップの中で一度鳴らしておくと、そのあとはタップなしでも鳴らせる。
+web.HTMLAudioElement? _el;
+String? _elUrl;
+
+/// 無音のWAV（0.05秒）。audio要素をタップの中で鳴らせる状態にするのに使う。
+Uint8List _silentWav() {
+  const rate = 8000, n = 400;
+  final b = ByteData(44 + n * 2);
+  void s4(int o, String t) {
+    for (var i = 0; i < 4; i++) {
+      b.setUint8(o + i, t.codeUnitAt(i));
+    }
+  }
+
+  s4(0, 'RIFF');
+  b.setUint32(4, 36 + n * 2, Endian.little);
+  s4(8, 'WAVE');
+  s4(12, 'fmt ');
+  b.setUint32(16, 16, Endian.little);
+  b.setUint16(20, 1, Endian.little);
+  b.setUint16(22, 1, Endian.little);
+  b.setUint32(24, rate, Endian.little);
+  b.setUint32(28, rate * 2, Endian.little);
+  b.setUint16(32, 2, Endian.little);
+  b.setUint16(34, 16, Endian.little);
+  s4(36, 'data');
+  b.setUint32(40, n * 2, Endian.little);
+  return b.buffer.asUint8List();
+}
+
+void _setElSource(Uint8List wav) {
+  final el = _el;
+  if (el == null) return;
+  final old = _elUrl;
+  final blob = web.Blob([wav.toJS].toJS, web.BlobPropertyBag(type: 'audio/wav'));
+  final url = web.URL.createObjectURL(blob);
+  _elUrl = url;
+  el.src = url;
+  if (old != null) web.URL.revokeObjectURL(old);
+}
+
 /// 録音中か。iPhone（iOS 17以降）は「再生だけ」の設定だとマイクが止まるので、録音中は切り替える。
 bool _recording = false;
 
@@ -35,9 +78,27 @@ void unlockWebAudio() {
   // iOS 17以降：マナースイッチに関係なく、音楽と同じように鳴らす（録音中はマイクのため切り替えない）
   if (!_recording) _setSessionType('playback');
   try {
-    final ctx = _ctx ??= web.AudioContext();
+    var ctx = _ctx;
+    // ホーム画面から開いたiPhoneでは、一度裏に回ると AudioContext が「interrupted」のまま戻らないことがある。
+    // そのときは作り直す（タップの中なので、新しいものはすぐ鳴らせる）。
+    if (ctx != null && (ctx.state == 'closed' || ctx.state == 'interrupted')) {
+      try {
+        ctx.close();
+      } catch (_) {}
+      ctx = null;
+    }
+    ctx ??= web.AudioContext();
+    _ctx = ctx;
     ctx.resume();
     _playSilence(ctx);
+  } catch (_) {}
+  // 予備の audio要素も、タップの中で一度鳴らしておく
+  try {
+    final el = _el ??= (web.HTMLAudioElement()..setAttribute('playsinline', ''));
+    if (_current == null && el.paused) {
+      _setElSource(_silentWav());
+      el.play().toDart.catchError((Object _) => null);
+    }
   } catch (_) {}
   _retryBlocked();
 }
@@ -50,22 +111,42 @@ void _playSilence(web.AudioContext ctx) {
   src.start();
 }
 
-bool get webAudioReady => _ctx != null && _ctx!.state == 'running';
+bool get webAudioReady => (_ctx != null && _ctx!.state == 'running') || _el != null;
 
 bool playWebAudio(Uint8List wav) {
   final ctx = _ctx;
-  if (ctx == null) return false;
-  if (ctx.state != 'running') ctx.resume();
+  if (ctx == null && _el == null) return false;
   stopWebAudio();
-  final copy = Uint8List.fromList(wav);
-  ctx.decodeAudioData(copy.buffer.toJS).toDart.then((buffer) {
-    final src = ctx.createBufferSource()
-      ..buffer = buffer
-      ..connect(ctx.destination);
-    _current = src;
-    src.start();
-  });
+  if (ctx != null && ctx.state != 'running') ctx.resume();
+  // AudioContext が動いていれば、そちらで鳴らす（マナーモードでも鳴る）。
+  // 動いていなければ（ホーム画面から開いたiPhoneで起きる）、audio要素で鳴らす。
+  if (ctx != null && ctx.state == 'running') {
+    final copy = Uint8List.fromList(wav);
+    ctx
+        .decodeAudioData(copy.buffer.toJS)
+        .toDart
+        .then((buffer) {
+          final src = ctx.createBufferSource()
+            ..buffer = buffer
+            ..connect(ctx.destination);
+          _current = src;
+          src.start();
+        })
+        .catchError((Object _) => _playWithElement(wav));
+  } else {
+    _playWithElement(wav);
+  }
   return true;
+}
+
+void _playWithElement(Uint8List wav) {
+  final el = _el;
+  if (el == null) return;
+  try {
+    _setElSource(Uint8List.fromList(wav));
+    el.currentTime = 0;
+    el.play().toDart.catchError((Object _) => null);
+  } catch (_) {}
 }
 
 void stopWebAudio() {
@@ -73,6 +154,9 @@ void stopWebAudio() {
     _current?.stop();
   } catch (_) {}
   _current = null;
+  try {
+    _el?.pause();
+  } catch (_) {}
 }
 
 void keepWebAudioAlive() {
