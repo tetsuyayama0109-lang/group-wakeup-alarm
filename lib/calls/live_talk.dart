@@ -120,6 +120,7 @@ class LiveTalk {
 
   final _in = <String, _Session>{};
   final _renderers = <String, RTCVideoRenderer>{};
+  final _webAudio = <String, Object?>{};
   final _heardAt = <String, DateTime>{};
 
   /// [from] の声を、少し前までリアルタイムで聞いていたか（録音を二重に流さないため）。
@@ -149,11 +150,20 @@ class LiveTalk {
       kind: RTCRtpMediaType.RTCRtpMediaTypeAudio,
       init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly),
     );
-    final renderer = RTCVideoRenderer();
-    await renderer.initialize();
-    _renderers[d.id] = renderer;
+    // ブラウザでは自前で流す（iPhoneのSafariの自動再生の制限に対応するため）
+    RTCVideoRenderer? renderer;
+    if (!kIsWeb) {
+      renderer = RTCVideoRenderer();
+      await renderer.initialize();
+      _renderers[d.id] = renderer;
+    }
     pc.onTrack = (e) {
-      if (e.streams.isNotEmpty) renderer.srcObject = e.streams.first;
+      if (e.streams.isEmpty) return;
+      if (kIsWeb) {
+        if (!_webAudio.containsKey(d.id)) _webAudio[d.id] = playRemoteStream(e.streams.first);
+      } else {
+        renderer?.srcObject = e.streams.first;
+      }
     };
     pc.onConnectionState = (st) {
       if (st == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
@@ -190,6 +200,7 @@ class LiveTalk {
       speaking.value = null;
     }
     s.close();
+    stopRemoteStream(_webAudio.remove(id));
     final r = _renderers.remove(id);
     if (r != null) {
       r.srcObject = null;

@@ -58,6 +58,7 @@ class CallService {
 
   /// 相手の声を鳴らすためのもの（画面には出さない）。
   final remoteRenderer = RTCVideoRenderer();
+  Object? _webAudio;
   bool _rendererReady = false;
 
   RTCPeerConnection? _pc;
@@ -111,7 +112,13 @@ class CallService {
       await pc.addTrack(t, _local!);
     }
     pc.onTrack = (e) {
-      if (e.streams.isNotEmpty) remoteRenderer.srcObject = e.streams.first;
+      if (e.streams.isEmpty) return;
+      if (kIsWeb) {
+        // ブラウザでは自前で流す（iPhoneのSafariの自動再生の制限に対応するため）
+        _webAudio ??= playRemoteStream(e.streams.first);
+      } else {
+        remoteRenderer.srcObject = e.streams.first;
+      }
     };
     pc.onConnectionState = (s) {
       if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
@@ -237,6 +244,8 @@ class CallService {
     endWebRecording();
     await _pc?.close();
     _pc = null;
+    stopRemoteStream(_webAudio);
+    _webAudio = null;
     if (_rendererReady) remoteRenderer.srcObject = null;
     muted.value = false;
     if (current.value != null) phase.value = CallPhase.ended;

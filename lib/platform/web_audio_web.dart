@@ -39,6 +39,7 @@ void unlockWebAudio() {
     ctx.resume();
     _playSilence(ctx);
   } catch (_) {}
+  _retryBlocked();
 }
 
 void _playSilence(web.AudioContext ctx) {
@@ -80,5 +81,86 @@ void keepWebAudioAlive() {
   try {
     if (ctx.state != 'running') ctx.resume();
     _playSilence(ctx);
+  } catch (_) {}
+}
+
+/// 相手のリアルタイムの声を流している1本分。
+class _RemoteAudio {
+  _RemoteAudio(this.stream, this.element);
+  final web.MediaStream stream;
+  final web.HTMLAudioElement element;
+  web.MediaStreamAudioSourceNode? node;
+  bool stopped = false;
+}
+
+/// iPhoneのSafariが自動再生を止めた声。次のタップでもう一度流し直す。
+final _blocked = <_RemoteAudio>[];
+
+/// 相手のリアルタイムの声を流す。
+///
+/// iPhoneのSafariは、マイクを使っていないページでは、相手の声の自動再生を止める。
+/// そのときは、すでにタップで鳴らせる状態にしてある音の仕組み（AudioContext）に
+/// つないで流し、次にタップされたときに普通の再生へ戻す。
+Object? playRemoteStream(Object stream) {
+  final web.MediaStream js;
+  try {
+    js = (stream as dynamic).jsStream as web.MediaStream;
+  } catch (_) {
+    return null;
+  }
+  final el = web.HTMLAudioElement()
+    ..autoplay = true
+    ..setAttribute('playsinline', '');
+  el.srcObject = js;
+  web.document.body?.append(el);
+  final h = _RemoteAudio(js, el);
+  _tryPlay(h);
+  return h;
+}
+
+void _tryPlay(_RemoteAudio h) {
+  h.element.play().toDart.then(
+    (_) {
+      // 普通に流れた：AudioContext 経由のほうは外す（二重にならないように）
+      _detachNode(h);
+      _blocked.remove(h);
+    },
+    onError: (Object _) {
+      if (h.stopped) return;
+      if (h.node == null) {
+        try {
+          final ctx = _ctx ??= web.AudioContext();
+          if (ctx.state != 'running') ctx.resume();
+          h.node = ctx.createMediaStreamSource(h.stream)..connect(ctx.destination);
+        } catch (_) {}
+      }
+      if (!_blocked.contains(h)) _blocked.add(h);
+    },
+  );
+}
+
+void _detachNode(_RemoteAudio h) {
+  try {
+    h.node?.disconnect();
+  } catch (_) {}
+  h.node = null;
+}
+
+/// タップのたびに呼ばれる：止められていた声を、普通の再生でもう一度流す。
+void _retryBlocked() {
+  for (final h in List.of(_blocked)) {
+    _tryPlay(h);
+  }
+}
+
+void stopRemoteStream(Object? handle) {
+  if (handle is! _RemoteAudio) return;
+  handle.stopped = true;
+  _blocked.remove(handle);
+  _detachNode(handle);
+  try {
+    handle.element.pause();
+    handle.element.srcObject = null;
+    handle.element.remove();
   } catch (_) {}
 }
