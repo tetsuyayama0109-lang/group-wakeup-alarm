@@ -27,7 +27,7 @@ class IncomingCallScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(24, 56, 24, 40),
           child: Column(
             children: [
-              Text('グループ目覚まし · ${state.groupName}', style: const TextStyle(color: _muted, fontSize: 14)),
+              Text('WAKE · ${state.groupName}', style: const TextStyle(color: _muted, fontSize: 14)),
               const SizedBox(height: 12),
               Avatar(caller.initial, size: 120, highlight: true),
               const SizedBox(height: 12),

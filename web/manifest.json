@@ -1,6 +1,6 @@
 {
-    "name": "グループ目覚まし",
-    "short_name": "目覚まし",
+    "name": "WAKE",
+    "short_name": "WAKE",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

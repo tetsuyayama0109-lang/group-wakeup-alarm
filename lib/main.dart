@@ -54,7 +54,7 @@ class GroupWakeupApp extends StatelessWidget {
     return AppScope(
       state: state,
       child: MaterialApp(
-        title: 'グループ目覚まし',
+        title: 'WAKE',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
         locale: const Locale('ja'),
@@ -159,7 +159,7 @@ class _LiveAppState extends State<LiveApp> {
     // グループを切り替えたら、画面ごと作り直す（前のグループの画面を残さない）
     if (state != null) return GroupWakeupApp(key: ObjectKey(state), state: state);
     return MaterialApp(
-      title: 'グループ目覚まし',
+      title: 'WAKE',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       locale: const Locale('ja'),
