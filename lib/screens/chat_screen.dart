@@ -49,26 +49,40 @@ class _ChatScreenState extends State<ChatScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            Expanded(
-              child: ListView.builder(
-                reverse: true,
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                itemCount: messages.length,
-                itemBuilder: (context, i) {
-                  final index = messages.length - 1 - i;
-                  final m = messages[index];
-                  final prev = index > 0 ? messages[index - 1] : null;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _Bubble(
-                      message: m,
-                      state: state,
-                      showName: prev == null || prev.from != m.from || prev.kind == ChatKind.system,
+            if (messages.isEmpty)
+              const Expanded(
+                child: Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Text(
+                      'まだメッセージはありません。\n下のボタンで「おはよう！」を送ってみましょう',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AppColors.muted, height: 1.6),
                     ),
-                  );
-                },
+                  ),
+                ),
+              )
+            else
+              Expanded(
+                child: ListView.builder(
+                  reverse: true,
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  itemCount: messages.length,
+                  itemBuilder: (context, i) {
+                    final index = messages.length - 1 - i;
+                    final m = messages[index];
+                    final prev = index > 0 ? messages[index - 1] : null;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _Bubble(
+                        message: m,
+                        state: state,
+                        showName: prev == null || prev.from != m.from || prev.kind == ChatKind.system,
+                      ),
+                    );
+                  },
+                ),
               ),
-            ),
             SizedBox(
               height: 44,
               child: ListView(

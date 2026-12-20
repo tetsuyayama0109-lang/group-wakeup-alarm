@@ -371,4 +371,12 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(s.alarmTarget, now);
   });
+
+  test('起きる時刻から3時間を過ぎたら「寝坊中」ではなく「記録なし」', () {
+    expect(notAwakeStatus(6 * 60, 7 * 60), WakeStatus.beforeAlarm);
+    expect(notAwakeStatus(7 * 60, 7 * 60), WakeStatus.sleeping);
+    expect(notAwakeStatus(9 * 60 + 59, 7 * 60), WakeStatus.sleeping);
+    expect(notAwakeStatus(10 * 60, 7 * 60), WakeStatus.noRecord);
+    expect(notAwakeStatus(15 * 60, 7 * 60), WakeStatus.noRecord);
+  });
 }

@@ -75,7 +75,7 @@ void main() {
     await tester.scrollUntilVisible(find.text('声を送る').first, 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('声を送る'), findsWidgets);
 
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+    await tester.ensureVisible(find.text('声を送る').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('声を送る').first);
     await tester.pumpAndSettle();
@@ -196,10 +196,10 @@ void main() {
     state.setAlarmOn(true);
     state.setAlarmTime(9 * 60);
     await tester.pump();
-    await tester.scrollUntilVisible(find.text('おやすみモードにする'), 200, scrollable: find.byType(Scrollable).first);
-    await tester.ensureVisible(find.text('おやすみモードにする'));
+    await tester.scrollUntilVisible(find.text('おやすみモード'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('おやすみモード'));
     await tester.pump();
-    await tester.tap(find.text('おやすみモードにする'));
+    await tester.tap(find.text('おやすみモード'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('9:00 に鳴ります'), findsOneWidget);
@@ -215,6 +215,9 @@ void main() {
     final state = AppState(voice: FakeVoiceIO());
     await tester.pumpWidget(GroupWakeupApp(state: state));
     await tester.pump();
+    await tester.scrollUntilVisible(find.text('時刻を設定'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('時刻を設定'));
+    await tester.pumpAndSettle();
     expect(find.text('時刻を設定'), findsOneWidget);
     await tester.tap(find.text('時刻を設定'));
     await tester.pumpAndSettle();

@@ -239,9 +239,7 @@ class AppState extends ChangeNotifier {
               plannedMinute: r.plannedMinute,
               wokeMinute: wokeMinute,
               voicesReceived: r.voicesReceived,
-              status: wokeMinute != null
-                  ? WakeStatus.awake
-                  : (nowMinute >= r.plannedMinute ? WakeStatus.sleeping : WakeStatus.beforeAlarm),
+              status: wokeMinute != null ? WakeStatus.awake : notAwakeStatus(nowMinute, r.plannedMinute),
             );
           }(),
       ]);
@@ -650,7 +648,7 @@ class AppState extends ChangeNotifier {
     final m = me;
     m.plannedMinute = minute;
     if (m.status != WakeStatus.awake) {
-      m.status = nowMinute >= minute ? WakeStatus.sleeping : WakeStatus.beforeAlarm;
+      m.status = notAwakeStatus(nowMinute, minute);
     }
     _snoozeAt = null;
   }

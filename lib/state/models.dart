@@ -3,7 +3,18 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 
 /// 起床ステータス。
-enum WakeStatus { awake, sleeping, beforeAlarm }
+/// 起きた / 寝坊中（起きる時刻から3時間まで） / 起きる時刻の前 / 今日は記録なし（3時間を過ぎた）
+enum WakeStatus { awake, sleeping, beforeAlarm, noRecord }
+
+/// 起きる時刻を過ぎてから、この分数のあいだだけ「寝坊中」と出す。過ぎたら「今日は記録なし」。
+const lateWindowMinutes = 180;
+
+/// まだ起きていない人の状態。
+WakeStatus notAwakeStatus(int nowMinute, int plannedMinute) {
+  if (nowMinute < plannedMinute) return WakeStatus.beforeAlarm;
+  if (nowMinute < plannedMinute + lateWindowMinutes) return WakeStatus.sleeping;
+  return WakeStatus.noRecord;
+}
 
 /// グループのメンバー。
 class Member {

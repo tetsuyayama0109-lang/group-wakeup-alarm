@@ -1,3 +1,4 @@
+import 'package:share_plus/share_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,15 +9,10 @@ import '../widgets/time_wheel.dart';
 import '../widgets/common.dart';
 import 'alarm_screen.dart';
 import 'call_screen.dart';
-import 'chat_screen.dart';
-import 'home_shell.dart';
 import 'incoming_call_screen.dart';
 import 'group_switcher.dart';
-import 'library_screen.dart';
 import 'record_screen.dart';
 import 'sleep_screen.dart';
-import 'records_screen.dart';
-import 'world_screen.dart';
 
 /// ホーム：グループのみんなの起床状況。
 class GroupScreen extends StatelessWidget {
@@ -26,17 +22,13 @@ class GroupScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     void open(Widget screen) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
-    void tab(int i, Widget screen) {
-      final shell = HomeShell.maybeOf(context);
-      shell == null ? open(screen) : shell.select(i);
-    }
-
     bool isMe(Member m) => m.id == state.myId;
     final late = state.members.where((m) => m.status == WakeStatus.sleeping).length;
     int rank(Member m) => switch (m.status) {
       WakeStatus.sleeping => isMe(m) ? 1 : 0,
       WakeStatus.beforeAlarm => 2,
-      WakeStatus.awake => 3,
+      WakeStatus.noRecord => 3,
+      WakeStatus.awake => 4,
     };
     final ordered = [...state.members]..sort((a, b) => rank(a).compareTo(rank(b)));
 
@@ -83,69 +75,33 @@ class GroupScreen extends StatelessWidget {
                   ),
                 ),
                 if (state.inviteCode != null)
-                  OutlinedButton(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: state.inviteCode!));
-                      showToast(context, '招待コードをコピーしました。友だちに送ってください');
-                    },
+                  OutlinedButton.icon(
+                    onPressed: () => _showInvite(context, state.groupName, state.inviteCode!),
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(44, 36),
                       backgroundColor: Colors.transparent,
                       foregroundColor: AppColors.accent,
                       side: const BorderSide(color: Color(0x885CF2D6)),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
-                    child: Text(
-                      '招待コード ${state.inviteCode}',
-                      style: const TextStyle(fontFamily: numberFont, fontFamilyFallback: numberFallback, fontSize: 13),
-                    ),
+                    icon: const Icon(Icons.person_add_alt_1, size: 18),
+                    label: const Text('招待する'),
                   ),
               ],
             ),
-            const SizedBox(height: 10),
-            if (state.hasMe)
-              _AlarmCard(
-                onSleep: () {
-                  // iPhoneでは、このタップのうちに音を鳴らせる状態にしておく
-                  state.voice.unlock();
-                  open(const SleepScreen());
-                },
-              ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             Center(
               child: WakeRing(
                 time: formatMinute(state.nowMinute),
                 awake: state.awakeCount,
                 total: state.members.length,
                 late: late,
+                size: 160,
               ),
             ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                _NavTile(
-                  icon: Icons.chat_bubble_outline,
-                  label: 'チャット',
-                  onTap: () => tab(HomeShellState.chat, const ChatScreen()),
-                ),
-                _NavTile(
-                  icon: Icons.calendar_month_outlined,
-                  label: '記録',
-                  onTap: () => tab(HomeShellState.records, const RecordsScreen()),
-                ),
-                _NavTile(icon: Icons.public, label: '世界', onTap: () => tab(HomeShellState.world, const WorldScreen())),
-                _NavTile(
-                  icon: Icons.library_music_outlined,
-                  label: 'ライブラリ',
-                  onTap: () => tab(HomeShellState.library, const LibraryScreen()),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            const _WalkieCard(),
             if (state.voicesForMe.isNotEmpty) ...[const SizedBox(height: 12), const _ReceivedVoices()],
             const Padding(
-              padding: EdgeInsets.fromLTRB(4, 16, 4, 8),
+              padding: EdgeInsets.fromLTRB(4, 14, 4, 8),
               child: Text(
                 '今朝のみんな',
                 style: TextStyle(color: AppColors.muted, fontSize: 13, fontWeight: FontWeight.w700),
@@ -169,6 +125,17 @@ class GroupScreen extends StatelessWidget {
                 ),
               const SizedBox(height: 8),
             ],
+            const SizedBox(height: 8),
+            if (state.hasMe)
+              _AlarmCard(
+                onSleep: () {
+                  // iPhoneでは、このタップのうちに音を鳴らせる状態にしておく
+                  state.voice.unlock();
+                  open(const SleepScreen());
+                },
+              ),
+            const SizedBox(height: 12),
+            const _WalkieCard(),
             if (state.backend == null) ...[
               const SizedBox(height: 12),
               const Text(
@@ -201,41 +168,6 @@ class GroupScreen extends StatelessWidget {
   }
 }
 
-class _NavTile extends StatelessWidget {
-  const _NavTile({required this.icon, required this.label, required this.onTap});
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: OutlinedButton(
-          onPressed: onTap,
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(44, 62),
-            padding: EdgeInsets.zero,
-            backgroundColor: AppColors.card,
-            side: const BorderSide(color: AppColors.cardLine),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, color: AppColors.accent, size: 20),
-              const SizedBox(height: 4),
-              Text(label, style: const TextStyle(fontSize: 12)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _MemberCard extends StatelessWidget {
   const _MemberCard({required this.member, this.onVoice, this.onCall, this.onWake});
 
@@ -251,6 +183,7 @@ class _MemberCard extends StatelessWidget {
       WakeStatus.awake => '${formatMinute(member.wokeMinute!)}に起きた',
       WakeStatus.sleeping => '寝坊中 · ${formatMinute(member.plannedMinute)}予定',
       WakeStatus.beforeAlarm => '${formatMinute(member.plannedMinute)}に起きる予定',
+      WakeStatus.noRecord => '今日は記録なし · ${formatMinute(member.plannedMinute)}予定',
     };
     return member.voicesReceived > 0 && member.status != WakeStatus.awake ? '$base · 声${member.voicesReceived}件' : base;
   }
@@ -357,9 +290,11 @@ class _AlarmCard extends StatelessWidget {
       if (context.mounted) showToast(context, 'みんなのアラームを${formatMinute(t)}にしました');
     }
 
+    final native = state.nativeAlarm?.supported ?? false;
     return AppCard(
-      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
@@ -373,27 +308,21 @@ class _AlarmCard extends StatelessWidget {
                     onTap: pick,
                     borderRadius: BorderRadius.circular(10),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
                         children: [
-                          const Text('アラーム', style: TextStyle(color: AppColors.muted, fontSize: 12)),
-                          Row(
-                            children: [
-                              Text(
-                                formatMinute(minute),
-                                style: TextStyle(
-                                  fontFamily: numberFont,
-                                  fontFamilyFallback: numberFallback,
-                                  fontSize: 30,
-                                  height: 1.1,
-                                  color: state.alarmOn ? AppColors.text : AppColors.muted,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              const Icon(Icons.edit, size: 16, color: AppColors.muted),
-                            ],
+                          Text(
+                            formatMinute(minute),
+                            style: TextStyle(
+                              fontFamily: numberFont,
+                              fontFamilyFallback: numberFallback,
+                              fontSize: 30,
+                              height: 1.1,
+                              color: state.alarmOn ? AppColors.text : AppColors.muted,
+                            ),
                           ),
+                          const SizedBox(width: 6),
+                          const Icon(Icons.edit, size: 16, color: AppColors.muted),
                         ],
                       ),
                     ),
@@ -408,67 +337,61 @@ class _AlarmCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: pick,
-              icon: const Icon(Icons.schedule, size: 18),
-              label: const Text('時刻を設定'),
-            ),
-          ),
           const SizedBox(height: 8),
-          Material(
-            color: AppColors.neutralBg,
-            borderRadius: BorderRadius.circular(12),
-            child: InkWell(
-              onTap: pickForGroup,
-              borderRadius: BorderRadius.circular(12),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                child: Row(
-                  children: [
-                    const Icon(Icons.groups_outlined, size: 20, color: AppColors.accent),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            groupWake == null ? 'みんなの起きる時刻を決める' : 'みんなの起きる時刻  ${formatMinute(groupWake.minute)}',
-                            style: const TextStyle(color: AppColors.text, fontWeight: FontWeight.w600),
-                          ),
-                          Text(
-                            groupWake == null
-                                ? '決めると、メンバー全員のアラームがその時刻になります'
-                                : '${groupWake.byName.isEmpty ? 'メンバー' : groupWake.byName}さんが決めました・タップで変更',
-                            style: const TextStyle(color: AppColors.muted, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.chevron_right, color: AppColors.muted),
-                  ],
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: pick,
+                  icon: const Icon(Icons.schedule, size: 18),
+                  label: const Text('時刻を設定'),
                 ),
               ),
-            ),
+              // iPhoneアプリでは端末が鳴らすので、おやすみモードはいらない
+              if (!native) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: state.alarmOn ? onSleep : null,
+                    icon: const Icon(Icons.bedtime_outlined, size: 18),
+                    label: const Text('おやすみモード'),
+                  ),
+                ),
+              ],
+            ],
           ),
-          const SizedBox(height: 8),
-          // iPhoneアプリでは端末が鳴らすので、おやすみモードはいらない
-          if (state.nativeAlarm?.supported ?? false)
-            Text(
-              state.alarmOn ? '画面を消しても、アプリを閉じても、この時刻に鳴ります' : 'アラームはオフです',
-              style: const TextStyle(color: AppColors.muted, fontSize: 13),
-            )
-          else
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: state.alarmOn ? onSleep : null,
-                icon: const Icon(Icons.bedtime_outlined, size: 18),
-                label: const Text('おやすみモードにする'),
+          if (native)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                state.alarmOn ? '画面を消しても、アプリを閉じても、この時刻に鳴ります' : 'アラームはオフです',
+                style: const TextStyle(color: AppColors.muted, fontSize: 12),
               ),
             ),
+          const SizedBox(height: 4),
+          InkWell(
+            onTap: pickForGroup,
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+              child: Row(
+                children: [
+                  const Icon(Icons.groups_outlined, size: 18, color: AppColors.accent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      groupWake == null
+                          ? 'みんなの起きる時刻を決める'
+                          : 'みんなの起きる時刻 ${formatMinute(groupWake.minute)}（${groupWake.byName.isEmpty ? 'メンバー' : groupWake.byName}さんが決定）',
+                      style: const TextStyle(color: AppColors.text, fontSize: 13),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right, color: AppColors.muted, size: 20),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -612,4 +535,64 @@ class _WalkieCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 友だちを招待する：LINEなどで送るか、コードをコピーする。
+Future<void> _showInvite(BuildContext context, String groupName, String code) {
+  final link = 'https://group-wakeup.web.app/?code=$code';
+  final text = 'グループ目覚まし「$groupName」に招待します。\n下のリンクを開いて、名前を入れたら参加できます（招待コード $code）\n$link';
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: AppColors.sheet,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('友だちを招待', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            const Text('リンクを送ると、相手は名前を入れるだけで参加できます', style: TextStyle(color: AppColors.muted, fontSize: 13)),
+            const SizedBox(height: 16),
+            Center(
+              child: Text(
+                code,
+                style: const TextStyle(
+                  fontFamily: numberFont,
+                  fontFamilyFallback: numberFallback,
+                  fontSize: 34,
+                  letterSpacing: 4,
+                  color: AppColors.accent,
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () async {
+                try {
+                  await SharePlus.instance.share(ShareParams(text: text));
+                } catch (_) {
+                  await Clipboard.setData(ClipboardData(text: text));
+                  if (sheet.mounted) showToast(sheet, '招待の文章をコピーしました。LINEなどに貼り付けてください');
+                }
+              },
+              icon: const Icon(Icons.ios_share, size: 18),
+              label: const Text('LINEなどで送る'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: text));
+                showToast(sheet, '招待の文章をコピーしました');
+              },
+              icon: const Icon(Icons.copy, size: 18),
+              label: const Text('文章をコピー'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
