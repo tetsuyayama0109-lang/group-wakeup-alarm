@@ -70,7 +70,13 @@ class _RecordScreenState extends State<RecordScreen> {
                             Expanded(
                               child: FilledButton(
                                 onPressed: () {
-                                  state.sendNewRecording(target.id, audio: _rec.audio, seconds: _rec.seconds);
+                                  final audio = _rec.audio;
+                                  // 本番で録音データがないときは、送ったことにしない
+                                  if (audio == null && state.backend != null) {
+                                    showToast(context, '録音できませんでした。マイクの許可を確かめて、録り直してください');
+                                    return;
+                                  }
+                                  state.sendNewRecording(target.id, audio: audio, seconds: _rec.seconds);
                                   done('${target.name}さんに声を送りました。ライブラリにも保存しました');
                                 },
                                 child: const Text('送信する'),

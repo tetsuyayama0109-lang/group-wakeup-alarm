@@ -341,6 +341,13 @@ class AppState extends ChangeNotifier {
     return 3;
   }
 
+  /// 今日自分あてに届いた声（新しい順）。録音がまだ読み込めていないものは除く。
+  List<({VoiceClip clip, Member? from, DateTime at})> get voicesForMe => [
+    for (final v in _voicesToMe)
+      if (clips.where((c) => c.id == v.clipId).firstOrNull case final c?)
+        (clip: c, from: members.where((m) => m.id == v.from).firstOrNull, at: v.at),
+  ];
+
   /// アラームで鳴らす声：今日自分あてに届いた一番新しい声。なければグループの目覚まし音。
   ({VoiceClip clip, Member? from}) get alarmVoice {
     for (final v in _voicesToMe) {

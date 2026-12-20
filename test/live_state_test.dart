@@ -171,6 +171,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(s.clip('r9').by, 'さき');
     expect(s.alarmVoice.clip.id, 'r9');
+    expect(s.voicesForMe.single.from?.name, 'さき', reason: 'ホームの「あなたに届いた声」に出る');
     expect(s.alarmVoice.from?.name, 'さき');
     s.setGroupClip('r9');
     expect(b.calls, contains('group r9'));
