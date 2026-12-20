@@ -85,8 +85,12 @@ class DeviceVoiceIO implements VoiceIO {
   @override
   Future<bool> start() async {
     try {
+      beginWebRecording();
       final rec = _recorder ??= AudioRecorder();
-      if (!await rec.hasPermission()) return false;
+      if (!await rec.hasPermission()) {
+        endWebRecording();
+        return false;
+      }
       _pcm.clear();
       final stream = await rec.startStream(
         const RecordConfig(encoder: AudioEncoder.pcm16bits, sampleRate: voiceSampleRate, numChannels: 1),
@@ -96,6 +100,7 @@ class DeviceVoiceIO implements VoiceIO {
       });
       return true;
     } catch (_) {
+      endWebRecording();
       return false;
     }
   }
@@ -105,6 +110,7 @@ class DeviceVoiceIO implements VoiceIO {
     try {
       await _recorder?.stop();
     } catch (_) {}
+    endWebRecording();
     await _sub?.cancel();
     _sub = null;
     final pcm = _pcm.takeBytes();
@@ -126,6 +132,8 @@ class DeviceVoiceIO implements VoiceIO {
   @override
   Future<void> play(Uint8List wav) async {
     // ブラウザでは Web Audio で鳴らす（タップなしでも鳴る）。使えなければ audioplayers で。
+    // タップの中で呼ばれたときは、ここで鳴らせる状態にしておく（iPhoneは止まっていることがある）
+    unlockWebAudio();
     if (playWebAudio(wav)) return;
     final p = _player ??= AudioPlayer();
     await p.stop();

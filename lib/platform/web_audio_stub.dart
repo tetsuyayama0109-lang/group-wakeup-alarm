@@ -13,3 +13,7 @@ void keepWebAudioAlive() {}
 
 /// 鳴らせる状態か。
 bool get webAudioReady => false;
+
+void beginWebRecording() {}
+
+void endWebRecording() {}

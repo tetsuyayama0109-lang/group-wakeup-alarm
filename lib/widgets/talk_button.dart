@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'mic_help.dart';
 
 /// トランシーバーの丸いボタン。1回タップで話し始め、もう一度タップで送る。
 /// [to] を渡すとその人にだけ、なければグループ全員に届く。
@@ -28,9 +29,7 @@ class TalkButton extends StatelessWidget {
           );
         }
       } else if (!busy) {
-        if (!await state.startTalk(to: to) && context.mounted) {
-          showToast(context, 'マイクが使えません。マイクの許可を確かめてください');
-        }
+        if (!await state.startTalk(to: to) && context.mounted) await showMicHelp(context);
       }
     }
 
@@ -60,5 +59,8 @@ class TalkButton extends StatelessWidget {
 String talkHint(AppState state, {String? to}) {
   final mine = state.talking && state.talkingTo == to;
   final who = to == null ? 'みんな' : '${state.memberName(to)}さん';
-  return mine ? '話しています…もう一度タップで$whoに届きます（最大${AppState.maxTalkSeconds}秒）' : 'タップで話し始めます。$whoのスマホから、そのまま声が流れます';
+  final live = state.liveListeners;
+  if (!mine) return 'タップで話し始めます。$whoのスマホから、そのまま声が流れます';
+  if (live > 0) return '${to == null ? '$live人' : who}にリアルタイムで届いています。もう一度タップで終わります';
+  return '話しています…もう一度タップで$whoに届きます（最大${AppState.maxTalkSeconds}秒）';
 }

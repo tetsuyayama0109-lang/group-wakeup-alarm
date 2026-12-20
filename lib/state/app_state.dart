@@ -8,6 +8,7 @@ import '../audio/builtin_sounds.dart';
 import '../audio/native_alarm.dart';
 import '../audio/walkie.dart';
 import '../calls/call_service.dart';
+import '../calls/live_talk.dart';
 import '../audio/voice_io.dart';
 import '../data/group_backend.dart';
 import 'models.dart';
@@ -93,16 +94,65 @@ class AppState extends ChangeNotifier {
         final snoozing = _snoozeAt;
         if (arrived && snoozing != null && this.now.isBefore(snoozing)) _snoozeAt = this.now;
         _voicesToMe = v;
+        _voicesReceived = true;
+        _autoPlayVoices();
         notifyListeners();
       }),
     );
   }
+
+  // ---- 届いた声をすぐ流す ----
+
+  final Set<String> _playedVoices = {};
+  bool _voicesLoaded = false;
+  bool _voicesReceived = false;
+
+  /// アラームが鳴っている画面では、そちらが鳴らすのでここでは流さない。
+  bool alarmRinging = false;
+
+  /// 開いている間に届いた声（声を送る）を、すぐ1回流す。録音の読み込みが後から来ても流す。
+  void _autoPlayVoices() {
+    if (backend == null) return;
+    for (final v in _voicesToMe) {
+      final key = '${v.from}|${v.clipId}|${v.at.millisecondsSinceEpoch}';
+      if (!_voicesLoaded) {
+        _playedVoices.add(key);
+        continue;
+      }
+      if (_playedVoices.contains(key)) continue;
+      final c = clips.where((c) => c.id == v.clipId).firstOrNull;
+      if (c == null || c.audio == null) continue; // 録音がまだ届いていない。届いたらもう一度ここに来る
+      _playedVoices.add(key);
+      if (alarmRinging || _blocked.contains(v.from)) continue;
+      playClip(c);
+      _incomingVoice.add(v.from);
+    }
+    // 最初の一覧（開いたときにすでにあった声）は流さない。録音の読み込みを待ってから「読み込み済み」にする
+    if (!_voicesLoaded && _remoteClipsLoaded && _voicesReceived) _voicesLoaded = true;
+  }
+
+  final _incomingVoice = StreamController<String>.broadcast();
+
+  /// 開いている間に届いて、すぐ流した声（送ってくれた人）。
+  Stream<String> get incomingVoice => _incomingVoice.stream;
 
   /// 録音と再生。
   final VoiceIO voice;
 
   /// 本物の音声通話。本番だけ（デモでは null）。
   CallService? calls;
+
+  /// リアルタイムのトランシーバー。本番だけ（デモ・テストでは null）。
+  LiveTalk? get live => _live;
+  LiveTalk? _live;
+  set live(LiveTalk? v) {
+    _live = v;
+    // つながった人数が変わったら、話している人の画面を更新する
+    v?.connected.addListener(notifyListeners);
+  }
+
+  /// 話している声が、いまリアルタイムで届いている人数。
+  int get liveListeners => _live?.connected.value.length ?? 0;
 
   /// 端末の本物のアラーム（iPhoneのAlarmKit）。デモでは使わない。
   final NativeAlarm? nativeAlarm;
@@ -218,6 +268,7 @@ class AppState extends ChangeNotifier {
     _talkLimit?.cancel();
     _autoSent.close();
     _incomingDirect.close();
+    _incomingVoice.close();
     super.dispose();
   }
 
@@ -296,7 +347,12 @@ class AppState extends ChangeNotifier {
     directTalks = t;
     final native = walkie?.supported ?? false;
     for (final x in t) {
-      if (_heardTalks.add(x.id) && _directLoaded && !native && x.from != myId && !_blocked.contains(x.from)) {
+      if (_heardTalks.add(x.id) &&
+          _directLoaded &&
+          !native &&
+          x.from != myId &&
+          !_blocked.contains(x.from) &&
+          !(live?.heardLiveRecently(x.from) ?? false)) {
         final a = x.audio;
         if (a != null) voice.play(a);
         if (x.to == myId) _incomingDirect.add(x);
@@ -312,7 +368,12 @@ class AppState extends ChangeNotifier {
     // iPhoneアプリでは端末（トランシーバー）が鳴らすので、ここでは鳴らさない。
     final native = walkie?.supported ?? false;
     for (final x in t) {
-      if (_heardTalks.add(x.id) && _talksLoaded && !native && x.from != myId && !_blocked.contains(x.from)) {
+      if (_heardTalks.add(x.id) &&
+          _talksLoaded &&
+          !native &&
+          x.from != myId &&
+          !_blocked.contains(x.from) &&
+          !(live?.heardLiveRecently(x.from) ?? false)) {
         final a = x.audio;
         if (a != null) voice.play(a);
       }
@@ -345,10 +406,11 @@ class AppState extends ChangeNotifier {
   /// マイクが使えなければ false。30秒たつと自動で送る。
   Future<bool> startTalk({String? to}) async {
     if (talking) return true;
-    voice.unlock();
     final ok = await voice.start();
     talking = ok;
     talkingTo = ok ? to : null;
+    // アプリを開いている相手には、話している声をその場で流す
+    if (ok) live?.start(to == null ? [for (final m in others) m.id] : [to]);
     _talkLimit?.cancel();
     if (ok) {
       _talkLimit = Timer(const Duration(seconds: maxTalkSeconds), () async {
@@ -368,6 +430,7 @@ class AppState extends ChangeNotifier {
     talking = false;
     talkingTo = null;
     notifyListeners();
+    await live?.stop();
     final wav = await voice.stop();
     if (wav == null) return false;
     final sec = wavSeconds(wav).clamp(0, maxTalkSeconds);
@@ -411,8 +474,12 @@ class AppState extends ChangeNotifier {
 
   void _onClips(List<VoiceClip> remote) {
     _remoteClips = remote;
+    _remoteClipsLoaded = true;
     _mergeClips();
+    _autoPlayVoices();
   }
+
+  bool _remoteClipsLoaded = false;
 
   List<VoiceClip> _remoteClips = const [];
 

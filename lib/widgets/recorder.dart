@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../audio/voice_io.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'mic_help.dart';
 
 enum RecorderPhase { idle, recording, done }
 
@@ -132,12 +133,13 @@ class VoiceRecorder extends StatelessWidget {
               RecorderPhase.done => '${_len(controller.seconds)} 録音できました',
             }, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             if (controller.micDenied && phase == RecorderPhase.idle)
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
-                child: Text(
-                  'スマホやブラウザの設定で、マイクを許可してください',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: AppColors.muted, fontSize: 13),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: TextButton.icon(
+                  onPressed: () => showMicHelp(context),
+                  icon: const Icon(Icons.help_outline, size: 18),
+                  label: const Text('直し方を見る'),
+                  style: TextButton.styleFrom(foregroundColor: AppColors.accent),
                 ),
               ),
             if (phase == RecorderPhase.recording) ...[const SizedBox(height: 14), const Waveform(maxHeight: 40)],
