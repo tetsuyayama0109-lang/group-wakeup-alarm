@@ -29,6 +29,9 @@ jobs:
         run: |
           printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          # 公開ツールが確認に使う Google の機能を、先にオンにしておく（オン済みなら何もしない）
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
+          gcloud services enable cloudbilling.googleapis.com eventarc.googleapis.com pubsub.googleapis.com run.googleapis.com --project group-wakeup --quiet
           npx --yes firebase-tools@14 deploy --project group-wakeup --non-interactive --force \
             --only functions:notifyVoice,functions:notifyMessage,functions:notifyWebTalk,functions:notifyWebDirect,functions:notifyWebCall
           rm -f "$RUNNER_TEMP/sa.json"
