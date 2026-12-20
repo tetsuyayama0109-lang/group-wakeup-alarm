@@ -11,6 +11,7 @@ import 'call_screen.dart';
 import 'chat_screen.dart';
 import 'home_shell.dart';
 import 'incoming_call_screen.dart';
+import 'group_switcher.dart';
 import 'library_screen.dart';
 import 'record_screen.dart';
 import 'sleep_screen.dart';
@@ -47,18 +48,37 @@ class GroupScreen extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: state.groupName,
-                          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                  child: Semantics(
+                    button: state.groups != null,
+                    label: 'グループを切り替える',
+                    child: InkWell(
+                      onTap: state.groups == null ? null : () => showGroupSwitcher(context),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(
+                                      text: state.groupName,
+                                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                                    ),
+                                    TextSpan(
+                                      text: '　${state.members.length}人',
+                                      style: const TextStyle(color: AppColors.muted, fontSize: 13),
+                                    ),
+                                  ],
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (state.groups != null) const Icon(Icons.expand_more, color: AppColors.muted, size: 20),
+                          ],
                         ),
-                        TextSpan(
-                          text: '　${state.members.length}人',
-                          style: const TextStyle(color: AppColors.muted, fontSize: 13),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),

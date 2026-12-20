@@ -48,6 +48,34 @@ class FirestoreBackend implements GroupBackend {
     );
   }
 
+  /// 入っているグループの一覧（名前つき）。以前の1グループだけの記録にも対応する。
+  static Future<List<({String id, String name})>> myGroups(String uid) async {
+    final db = FirebaseFirestore.instance;
+    final user = (await db.collection('users').doc(uid).get()).data() ?? const {};
+    final ids = <String>{...((user['groupIds'] as List?)?.cast<String>() ?? const []), ?user['groupId'] as String?};
+    final list = <({String id, String name})>[];
+    for (final id in ids) {
+      try {
+        final g = await db.collection('groups').doc(id).get();
+        if (g.exists) list.add((id: id, name: g['name'] as String));
+      } catch (_) {
+        // 抜けたグループなどは飛ばす
+      }
+    }
+    return list;
+  }
+
+  /// 入っているグループに切り替える（次に開いたときも、このグループから始まる）。
+  static Future<FirestoreBackend> open(String uid, String groupId) async {
+    final db = FirebaseFirestore.instance;
+    final g = await db.collection('groups').doc(groupId).get();
+    await db.collection('users').doc(uid).set({
+      'groupId': groupId,
+      'groupIds': FieldValue.arrayUnion([groupId]),
+    }, SetOptions(merge: true));
+    return FirestoreBackend._(db, uid, groupId, g['name'] as String, g['inviteCode'] as String);
+  }
+
   /// 新しいグループを作って入る。
   static Future<FirestoreBackend> createGroup({
     required String uid,
@@ -67,7 +95,11 @@ class FirestoreBackend implements GroupBackend {
       })
       ..set(db.collection('inviteCodes').doc(code), {'groupId': group.id})
       ..set(group.collection('members').doc(uid), _memberData(myName, plannedMinute))
-      ..set(db.collection('users').doc(uid), {'name': myName, 'groupId': group.id}, SetOptions(merge: true));
+      ..set(db.collection('users').doc(uid), {
+        'name': myName,
+        'groupId': group.id,
+        'groupIds': FieldValue.arrayUnion([group.id]),
+      }, SetOptions(merge: true));
     await batch.commit();
     return FirestoreBackend._(db, uid, group.id, groupName, code);
   }
@@ -91,7 +123,11 @@ class FirestoreBackend implements GroupBackend {
     });
     final batch = db.batch()
       ..set(group.collection('members').doc(uid), _memberData(myName, plannedMinute))
-      ..set(db.collection('users').doc(uid), {'name': myName, 'groupId': groupId}, SetOptions(merge: true));
+      ..set(db.collection('users').doc(uid), {
+        'name': myName,
+        'groupId': groupId,
+        'groupIds': FieldValue.arrayUnion([groupId]),
+      }, SetOptions(merge: true));
     await batch.commit();
     final snap = await group.get();
     return FirestoreBackend._(db, uid, groupId, snap['name'] as String, normalized);

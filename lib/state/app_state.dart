@@ -73,6 +73,9 @@ class AppState extends ChangeNotifier {
 
   /// 録音と再生。
   final VoiceIO voice;
+
+  /// 複数のグループの切り替え・追加。本番だけ（デモでは null）。
+  GroupActions? groups;
   Timer? _ticker;
   List<RemoteMember>? _lastRemote;
   List<RemoteVoice> _voicesToMe = const [];
@@ -672,4 +675,14 @@ class AppScope extends InheritedNotifier<AppState> {
   const AppScope({super.key, required AppState state, required super.child}) : super(notifier: state);
 
   static AppState of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
+}
+
+/// 入っているグループの一覧・切り替え・追加。
+class GroupActions {
+  const GroupActions({required this.list, required this.switchTo, required this.create, required this.join});
+
+  final Future<List<({String id, String name})>> Function() list;
+  final Future<void> Function(String groupId) switchTo;
+  final Future<void> Function({required String groupName, required String myName, required int plannedMinute}) create;
+  final Future<bool> Function({required String code, required String myName, required int plannedMinute}) join;
 }
