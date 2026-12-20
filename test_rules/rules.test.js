@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { arrayUnion, deleteDoc, doc, getDoc, increment, serverTimestamp, setDoc, updateDoc, writeBatch, addDoc, collection, getDocs, Bytes } from 'firebase/firestore';
+import { arrayUnion, deleteDoc, doc, getDoc, increment, serverTimestamp, setDoc, updateDoc, writeBatch, addDoc, collection, getDocs, Bytes, query, where } from 'firebase/firestore';
 
 let env;
 before(async () => {
@@ -200,4 +200,25 @@ test('トランシーバー：メンバーだけが話せて聞ける', async ()
   await assertFails(setDoc(doc(db('eve'), 'groups/g1/talks/t3'), talk('eve')));
   await assertFails(setDoc(doc(db('alice'), 'groups/g1/talks/t4'), talk('alice', 31)));
   await assertFails(updateDoc(doc(db('alice'), 'groups/g1/talks/t1'), { seconds: 3 }));
+});
+
+test('個人あてのトランシーバー：送った人と受け取る人だけが聞ける', async () => {
+  await createGroup('alice');
+  await join('bob');
+  await join('carol');
+  const d = (from, to, seconds = 2) => ({ from, to, seconds, audio: Bytes.fromUint8Array(new Uint8Array(100)), createdAt: serverTimestamp() });
+  await assertSucceeds(setDoc(doc(db('alice'), 'groups/g1/direct/d1'), d('alice', 'bob')));
+  await assertSucceeds(getDoc(doc(db('bob'), 'groups/g1/direct/d1')));
+  await assertSucceeds(getDoc(doc(db('alice'), 'groups/g1/direct/d1')));
+  await assertFails(getDoc(doc(db('carol'), 'groups/g1/direct/d1')));
+  await assertSucceeds(getDocs(query(collection(db('bob'), 'groups/g1/direct'), where('to', '==', 'bob'))));
+  await assertSucceeds(getDocs(query(collection(db('alice'), 'groups/g1/direct'), where('from', '==', 'alice'))));
+  await assertFails(getDocs(collection(db('carol'), 'groups/g1/direct')));
+  await assertFails(setDoc(doc(db('alice'), 'groups/g1/direct/d2'), d('alice', 'eve')));
+  await assertFails(setDoc(doc(db('alice'), 'groups/g1/direct/d3'), d('alice', 'alice')));
+  await assertFails(setDoc(doc(db('alice'), 'groups/g1/direct/d4'), d('bob', 'carol')));
+  await assertFails(setDoc(doc(db('alice'), 'groups/g1/direct/d5'), d('alice', 'bob', 31)));
+  await assertFails(updateDoc(doc(db('alice'), 'groups/g1/direct/d1'), { seconds: 3 }));
+  await assertFails(deleteDoc(doc(db('carol'), 'groups/g1/direct/d1')));
+  await assertSucceeds(deleteDoc(doc(db('bob'), 'groups/g1/direct/d1')));
 });

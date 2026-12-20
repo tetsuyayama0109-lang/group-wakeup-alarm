@@ -63,6 +63,13 @@ class FakeBackend implements GroupBackend {
   Future<void> sendTalk(Uint8List audio, int seconds) async => calls.add('talk $seconds');
   @override
   Future<Talk?> talk(String id) async => null;
+  final directCtrl = StreamController<List<Talk>>.broadcast();
+  @override
+  Stream<List<Talk>> directTalks() => directCtrl.stream;
+  @override
+  Future<void> sendDirectTalk(String to, Uint8List audio, int seconds) async => calls.add('direct $to $seconds');
+  @override
+  Future<Talk?> directTalk(String id) async => null;
   @override
   Future<void> savePttToken(String token) async => calls.add('ptt $token');
 
@@ -348,6 +355,36 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(voice.lastPlayed, same(hers));
     expect(s.talks.length, 3);
+  });
+
+  test('個人あてのトランシーバー：その人にだけ送り、自分あての声はすぐ流れてお知らせが出る', () async {
+    final voice = FakeVoiceIO();
+    final b = FakeBackend();
+    final s = AppState.live(b, now: now, voice: voice);
+    b.membersCtrl.add([
+      const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 430),
+      const RemoteMember(id: 'u2', name: 'さき', plannedMinute: 430),
+    ]);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(await s.startTalk(to: 'u2'), isTrue);
+    expect(s.talkingTo, 'u2');
+    expect(await s.endTalk(), isTrue);
+    await Future<void>.delayed(Duration.zero);
+    expect(b.calls, contains('direct u2 3'));
+    expect(b.calls, isNot(contains('talk 3')));
+    expect(s.talkingTo, isNull);
+
+    final notices = <Talk>[];
+    s.incomingDirect.listen(notices.add);
+    b.directCtrl.add(const []);
+    await Future<void>.delayed(Duration.zero);
+    final hers = wavFromPcm16(Uint8List(30));
+    b.directCtrl.add([Talk(id: 'd1', from: 'u2', to: 'u1', seconds: 2, at: now, audio: hers)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(voice.lastPlayed, same(hers));
+    expect(notices.single.id, 'd1');
+    expect(s.talksWith('u2').length, 1);
   });
 
   test('アラームが鳴っている最中に声が届いたら、鳴らす声がその声に変わる', () async {

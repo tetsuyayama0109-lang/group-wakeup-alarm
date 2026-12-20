@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../calls/call_layer.dart';
+import '../data/group_backend.dart';
 import '../state/app_state.dart';
 import '../state/models.dart';
 import '../theme.dart';
@@ -44,6 +45,8 @@ class HomeShellState extends State<HomeShell> {
 
   AppState? _state;
   StreamSubscription<ChatMessage>? _incoming;
+  StreamSubscription<bool>? _autoSent;
+  StreamSubscription<Talk>? _direct;
 
   @override
   void didChangeDependencies() {
@@ -51,8 +54,16 @@ class HomeShellState extends State<HomeShell> {
     final s = AppScope.of(context);
     if (identical(s, _state)) return;
     _incoming?.cancel();
+    _autoSent?.cancel();
+    _direct?.cancel();
     _state = s;
     _incoming = s.incomingChat.listen(_onIncoming);
+    _autoSent = s.talkAutoSent.listen((sent) {
+      if (mounted && sent) showToast(context, '${AppState.maxTalkSeconds}秒たったので、ここまでを送りました');
+    });
+    _direct = s.incomingDirect.listen((t) {
+      if (mounted) showToast(context, '${s.memberName(t.from)}さんから、あなただけに声が届きました');
+    });
   }
 
   /// チャット以外の画面を見ているときに届いたら、上にお知らせを出す
@@ -70,6 +81,8 @@ class HomeShellState extends State<HomeShell> {
   @override
   void dispose() {
     _incoming?.cancel();
+    _autoSent?.cancel();
+    _direct?.cancel();
     super.dispose();
   }
 

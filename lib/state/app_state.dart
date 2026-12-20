@@ -71,6 +71,7 @@ class AppState extends ChangeNotifier {
       }),
     );
     _subs.add(server.talks().listen(_onTalks));
+    _subs.add(server.directTalks().listen(_onDirectTalks));
     final w = walkie;
     if (w != null && w.supported) {
       _subs.add(w.tokens.listen((t) => _send((b) => b.savePttToken(t))));
@@ -214,6 +215,9 @@ class AppState extends ChangeNotifier {
     _ticker?.cancel();
     _worldSub?.cancel();
     _incoming.close();
+    _talkLimit?.cancel();
+    _autoSent.close();
+    _incomingDirect.close();
     super.dispose();
   }
 
@@ -259,8 +263,48 @@ class AppState extends ChangeNotifier {
   final Set<String> _heardTalks = {};
   bool _talksLoaded = false;
 
-  /// 今、押して話している。
+  /// 個人あての声（自分あて・自分から、古い順）。
+  List<Talk> directTalks = const [];
+  bool _directLoaded = false;
+
+  /// 今、話している（録音中）。
   bool talking = false;
+
+  /// 今話している相手。グループ全員あてなら null。
+  String? talkingTo;
+
+  Timer? _talkLimit;
+
+  /// 1回に話せる長さ（秒）。過ぎたら自動で送る。
+  static const maxTalkSeconds = 30;
+
+  /// 自動で送ったとき（30秒を過ぎた）に知らせる。
+  final _autoSent = StreamController<bool>.broadcast();
+  Stream<bool> get talkAutoSent => _autoSent.stream;
+
+  /// 開いている間に届いた、自分あての声。
+  final _incomingDirect = StreamController<Talk>.broadcast();
+  Stream<Talk> get incomingDirect => _incomingDirect.stream;
+
+  /// ある人とのやりとり（古い順）。
+  List<Talk> talksWith(String memberId) => [
+    for (final t in directTalks)
+      if (t.from == memberId || t.to == memberId) t,
+  ];
+
+  void _onDirectTalks(List<Talk> t) {
+    directTalks = t;
+    final native = walkie?.supported ?? false;
+    for (final x in t) {
+      if (_heardTalks.add(x.id) && _directLoaded && !native && x.from != myId && !_blocked.contains(x.from)) {
+        final a = x.audio;
+        if (a != null) voice.play(a);
+        if (x.to == myId) _incomingDirect.add(x);
+      }
+    }
+    _directLoaded = true;
+    notifyListeners();
+  }
 
   void _onTalks(List<Talk> t) {
     talks = t;
@@ -282,7 +326,8 @@ class AppState extends ChangeNotifier {
     final b = backend;
     try {
       if (b == null || t.groupId != b.groupId) return;
-      final talk = await b.talk(t.talkId);
+      // 個人あての声は "d:" から始まる
+      final talk = t.talkId.startsWith('d:') ? await b.directTalk(t.talkId.substring(2)) : await b.talk(t.talkId);
       final a = talk?.audio;
       if (a != null && !_blocked.contains(talk!.from)) {
         await voice.play(a);
@@ -296,25 +341,42 @@ class AppState extends ChangeNotifier {
   String talkerName(Talk t) =>
       t.from == myId ? 'あなた' : '${members.where((m) => m.id == t.from).firstOrNull?.name ?? 'メンバー'}さん';
 
-  /// 押して話し始める。マイクが使えなければ false。
-  Future<bool> startTalk() async {
+  /// 話し始める。[to] を渡すとその人にだけ、なければグループ全員に届く。
+  /// マイクが使えなければ false。30秒たつと自動で送る。
+  Future<bool> startTalk({String? to}) async {
+    if (talking) return true;
     voice.unlock();
     final ok = await voice.start();
     talking = ok;
+    talkingTo = ok ? to : null;
+    _talkLimit?.cancel();
+    if (ok) {
+      _talkLimit = Timer(const Duration(seconds: maxTalkSeconds), () async {
+        final sent = await endTalk();
+        _autoSent.add(sent);
+      });
+    }
     notifyListeners();
     return ok;
   }
 
-  /// 話し終えた。1秒以上あればグループ全員に送る。送れたら true。
+  /// 話し終えた。1秒以上あれば送る。送れたら true。
   Future<bool> endTalk() async {
     if (!talking) return false;
+    _talkLimit?.cancel();
+    final to = talkingTo;
     talking = false;
+    talkingTo = null;
     notifyListeners();
     final wav = await voice.stop();
     if (wav == null) return false;
-    final sec = wavSeconds(wav);
+    final sec = wavSeconds(wav).clamp(0, maxTalkSeconds);
     if (sec < 1) return false;
-    _send((b) => b.sendTalk(wav, sec));
+    if (to == null) {
+      _send((b) => b.sendTalk(wav, sec));
+    } else {
+      _send((b) => b.sendDirectTalk(to, wav, sec));
+    }
     return true;
   }
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -392,6 +393,7 @@ class FirestoreBackend implements GroupBackend {
       seconds: (d['seconds'] as int?) ?? 0,
       at: at.toDate(),
       audio: (d['audio'] as Blob?)?.bytes,
+      to: d['to'] as String?,
     );
   }
 
@@ -402,6 +404,64 @@ class FirestoreBackend implements GroupBackend {
     'audio': Blob(audio),
     'createdAt': FieldValue.serverTimestamp(),
   });
+
+  @override
+  Stream<List<Talk>> directTalks() {
+    // 「自分あて」と「自分から」の2つを読み、合わせて返す（並べ替え用の索引がいらない形）
+    final c = _group.collection('direct');
+    var toMe = <Talk>[];
+    var fromMe = <Talk>[];
+    late final StreamController<List<Talk>> out;
+    final subs = <StreamSubscription<QuerySnapshot<Map<String, dynamic>>>>[];
+    void emit() {
+      final since = DateTime.now().subtract(const Duration(hours: 1));
+      final all = [...toMe, ...fromMe].where((t) => t.at.isAfter(since)).toList()..sort((a, b) => a.at.compareTo(b.at));
+      out.add(all);
+    }
+
+    out = StreamController<List<Talk>>(
+      onListen: () {
+        subs.add(
+          c.where('to', isEqualTo: uid).snapshots().listen((s) {
+            toMe = [for (final d in s.docs) ?_talkFrom(d.id, d.data())];
+            emit();
+            // 1時間より前に届いた声は、受け取った人が消しておく
+            final old = DateTime.now().subtract(const Duration(hours: 1));
+            for (final t in toMe) {
+              if (t.at.isBefore(old)) c.doc(t.id).delete().ignore();
+            }
+          }, onError: out.addError),
+        );
+        subs.add(
+          c.where('from', isEqualTo: uid).snapshots().listen((s) {
+            fromMe = [for (final d in s.docs) ?_talkFrom(d.id, d.data())];
+            emit();
+          }, onError: out.addError),
+        );
+      },
+      onCancel: () async {
+        for (final s in subs) {
+          await s.cancel();
+        }
+      },
+    );
+    return out.stream;
+  }
+
+  @override
+  Future<void> sendDirectTalk(String to, Uint8List audio, int seconds) => _group.collection('direct').add({
+    'from': uid,
+    'to': to,
+    'seconds': seconds,
+    'audio': Blob(audio),
+    'createdAt': FieldValue.serverTimestamp(),
+  });
+
+  @override
+  Future<Talk?> directTalk(String id) async {
+    final d = await _group.collection('direct').doc(id).get();
+    return _talkFrom(d.id, d.data());
+  }
 
   @override
   Future<Talk?> talk(String id) async {
