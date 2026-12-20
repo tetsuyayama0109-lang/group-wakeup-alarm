@@ -40,7 +40,7 @@ exports.notifyVoice = onDocumentCreated(
     if (!token) return;
     await sendSafely(db, v.to, {
       token,
-      notification: { title: `${name}さんから声が届きました`, body: 'アラームの時刻に、この声で起こします' },
+      notification: { title: `${name}さんから声が届きました`, body: 'アプリを開くと聞けます' },
       data: { kind: 'voice', groupId, clipId: String(v.clipId || ''), from: String(v.from) },
       apns: {
         payload: { aps: { sound: 'default', 'content-available': 1 } },

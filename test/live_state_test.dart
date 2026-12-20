@@ -213,9 +213,8 @@ void main() {
     b.voicesCtrl.add([RemoteVoice(from: 'u2', clipId: 'r9', at: now)]);
     await Future<void>.delayed(Duration.zero);
     expect(s.clip('r9').by, 'さき');
-    expect(s.alarmVoice.clip.id, 'r9');
+    expect(s.alarmVoice.clip.id, 'builtin:beep', reason: 'アラームの音は設定した目覚まし音のまま');
     expect(s.voicesForMe.single.from?.name, 'さき', reason: 'ホームの「あなたに届いた声」に出る');
-    expect(s.alarmVoice.from?.name, 'さき');
     s.setGroupClip('r9');
     expect(b.calls, contains('group r9'));
   });
@@ -260,7 +259,7 @@ void main() {
     );
   });
 
-  test('iPhoneでは、起きる時刻と届いた声で端末のアラームを入れ直す（変わったときだけ）', () async {
+  test('iPhoneでは、起きる時刻と目覚まし音で端末のアラームを入れ直す（変わったときだけ）', () async {
     final b = FakeBackend();
     final alarm = FakeNativeAlarm();
     final s = AppState.live(b, now: now, voice: FakeVoiceIO(), nativeAlarm: alarm);
@@ -280,7 +279,7 @@ void main() {
     b.clipsCtrl.add([VoiceClip(id: 'r9', title: '起きて', seconds: 2, by: '', audio: wav, ownerId: 'u2', remote: true)]);
     b.voicesCtrl.add([RemoteVoice(from: 'u2', clipId: 'r9', at: now)]);
     await Future<void>.delayed(Duration.zero);
-    expect(alarm.calls.last, 'schedule 400 さきさんの声で起きる時間です ${wav.length}');
+    expect(alarm.calls.last, 'schedule 400 起きる時間です $beep', reason: '届いた声ではアラームの音を変えない');
 
     final before = alarm.calls.length;
     s.wakeUp();
@@ -430,15 +429,23 @@ void main() {
     expect(voice.lastPlayed, isNull);
   });
 
-  test('アラームが鳴っている最中に声が届いたら、鳴らす声がその声に変わる', () async {
+  test('アラームが鳴っている最中に声が届いたら、その声を1回流す。アラームの音は目覚まし音のまま', () async {
     final (b, s) = await setup();
     expect(s.alarmVoice.clip.id, 'builtin:beep');
     final wav = wavFromPcm16(Uint8List(100));
+    b.clipsCtrl.add([VoiceClip(id: 'r0', title: 'x', seconds: 2, by: '', audio: wav, ownerId: 'u2', remote: true)]);
+    b.voicesCtrl.add(<RemoteVoice>[]);
+    await Future<void>.delayed(Duration.zero);
+    s.alarmRinging = true;
     b.clipsCtrl.add([VoiceClip(id: 'r1', title: '起きて', seconds: 2, by: '', audio: wav, ownerId: 'u2', remote: true)]);
     b.voicesCtrl.add([RemoteVoice(from: 'u2', clipId: 'r1', at: now)]);
     await Future<void>.delayed(Duration.zero);
-    expect(s.alarmVoice.clip.id, 'r1');
-    expect(s.alarmVoice.from?.name, 'さき');
+    expect(s.alarmVoice.clip.id, 'builtin:beep');
+    expect(s.hasRingVoice, isTrue);
+    final v = s.takeRingVoice()!;
+    expect(v.clip.id, 'r1');
+    expect(v.from?.name, 'さき');
+    expect(s.hasRingVoice, isFalse);
   });
 
   test('「あと5分」の間に声が届いたら、待たずにすぐ鳴る', () async {
