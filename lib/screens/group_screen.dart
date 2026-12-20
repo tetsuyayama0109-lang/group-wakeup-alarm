@@ -417,7 +417,10 @@ class _ReceivedVoices extends StatelessWidget {
             style: const TextStyle(color: AppColors.accent, fontSize: 13, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 2),
-          const Text('アラームの時刻に、一番新しい声で起こします', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+          const Text(
+            '今朝メンバーから届いた声です。「聞く」でもう一度聞けます。アラームの時刻には、一番新しい声で起こします',
+            style: TextStyle(color: AppColors.muted, fontSize: 12),
+          ),
           for (final v in voices.take(5))
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -428,9 +431,22 @@ class _ReceivedVoices extends StatelessWidget {
                 '${v.at.hour}:${v.at.minute.toString().padLeft(2, '0')} · ${v.clip.seconds}秒',
                 style: const TextStyle(color: AppColors.muted, fontSize: 12),
               ),
-              trailing: IconButton(
-                tooltip: '聞く',
-                icon: const Icon(Icons.play_circle_fill, color: AppColors.accent, size: 32),
+              // 行のどこを押しても聞ける。ボタンは文字つきで、見落とさないようにする
+              onTap: () {
+                if (!state.playClip(v.clip)) showToast(context, 'この声はまだ読み込み中です');
+              },
+              trailing: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.accent,
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  minimumSize: const Size(0, 36),
+                ),
+                icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                label: const Text(
+                  '聞く',
+                  style: TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w700),
+                ),
                 onPressed: () {
                   if (!state.playClip(v.clip)) showToast(context, 'この声はまだ読み込み中です');
                 },

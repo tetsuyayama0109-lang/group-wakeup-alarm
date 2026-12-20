@@ -17,3 +17,9 @@ bool get webAudioReady => false;
 void beginWebRecording() {}
 
 void endWebRecording() {}
+
+/// 相手のリアルタイムの声を流す（ブラウザだけ）。ブラウザ以外では null を返し、何もしない。
+Object? playRemoteStream(Object stream) => null;
+
+/// [playRemoteStream] で流し始めた声を止める。
+void stopRemoteStream(Object? handle) {}

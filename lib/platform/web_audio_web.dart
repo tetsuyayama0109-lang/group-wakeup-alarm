@@ -39,6 +39,7 @@ void unlockWebAudio() {
     ctx.resume();
     _playSilence(ctx);
   } catch (_) {}
+  _retryBlocked();
 }
 
 void _playSilence(web.AudioContext ctx) {
@@ -80,5 +81,94 @@ void keepWebAudioAlive() {
   try {
     if (ctx.state != 'running') ctx.resume();
     _playSilence(ctx);
+  } catch (_) {}
+}
+
+/// 相手のリアルタイムの声を流している1本分。
+class _RemoteAudio {
+  _RemoteAudio(this.stream, this.element);
+  final web.MediaStream stream;
+  final web.HTMLAudioElement element;
+  web.AudioNode? node;
+  bool stopped = false;
+}
+
+final _remotes = <_RemoteAudio>[];
+
+/// 相手の声をどれだけ大きくするか。iPhoneのSafariは、相手の声をとても小さく流すため。
+const _remoteGain = 4.0;
+
+/// 相手のリアルタイムの声を流す。
+///
+/// 音を出すのは、タップで鳴らせる状態にした音の仕組み（AudioContext）で、
+/// 音量を上げて（つぶれないように圧縮して）スピーカーから流す。
+/// audio要素は、声を受け取り続けるためにだけ使い、消音で再生する
+/// （消音なら、iPhoneでもタップなしで再生できる）。
+/// まだ一度もタップされておらず AudioContext が動かないときだけ、audio要素から直接流してみる。
+Object? playRemoteStream(Object stream) {
+  final web.MediaStream js;
+  try {
+    js = (stream as dynamic).jsStream as web.MediaStream;
+  } catch (_) {
+    return null;
+  }
+  final el = web.HTMLAudioElement()
+    ..autoplay = true
+    ..muted = true
+    ..setAttribute('playsinline', '');
+  el.srcObject = js;
+  web.document.body?.append(el);
+  final h = _RemoteAudio(js, el);
+  _remotes.add(h);
+  el.play().toDart.then((_) {}, onError: (Object _) {});
+  _route(h);
+  return h;
+}
+
+/// 鳴らせる状態なら AudioContext で大きく流す。まだなら audio要素から直接流してみる。
+void _route(_RemoteAudio h) {
+  if (h.stopped) return;
+  final ctx = _ctx;
+  if (ctx != null && ctx.state == 'running') {
+    if (h.node == null) {
+      try {
+        final src = ctx.createMediaStreamSource(h.stream);
+        final gain = ctx.createGain()..gain.value = _remoteGain;
+        final comp = ctx.createDynamicsCompressor();
+        src.connect(gain);
+        gain.connect(comp);
+        comp.connect(ctx.destination);
+        h.node = src;
+      } catch (_) {}
+    }
+    if (h.node != null) {
+      h.element.muted = true;
+      return;
+    }
+  }
+  // AudioContext がまだ使えない：audio要素から直接（止められたら次のタップで流し直す）
+  h.element.muted = false;
+  h.element.play().toDart.then((_) {}, onError: (Object _) {});
+}
+
+/// タップのたびに呼ばれる：鳴らせる状態になったので、大きく流す経路に切り替える。
+void _retryBlocked() {
+  for (final h in List.of(_remotes)) {
+    _route(h);
+  }
+}
+
+void stopRemoteStream(Object? handle) {
+  if (handle is! _RemoteAudio) return;
+  handle.stopped = true;
+  _remotes.remove(handle);
+  try {
+    handle.node?.disconnect();
+  } catch (_) {}
+  handle.node = null;
+  try {
+    handle.element.pause();
+    handle.element.srcObject = null;
+    handle.element.remove();
   } catch (_) {}
 }
