@@ -240,12 +240,12 @@ class _MemberCard extends StatelessWidget {
                       ? FilledButton.icon(
                           onPressed: onVoice,
                           icon: const Icon(Icons.mic_none, size: 18),
-                          label: const Text('声を送る'),
+                          label: const FittedBox(fit: BoxFit.scaleDown, child: Text('声を送る', maxLines: 1)),
                         )
                       : OutlinedButton.icon(
                           onPressed: onVoice,
                           icon: const Icon(Icons.mic_none, size: 18),
-                          label: const Text('声を送る'),
+                          label: const FittedBox(fit: BoxFit.scaleDown, child: Text('声を送る', maxLines: 1)),
                         ),
                 ),
                 const SizedBox(width: 8),
@@ -253,7 +253,7 @@ class _MemberCard extends StatelessWidget {
                   child: OutlinedButton.icon(
                     onPressed: onCall,
                     icon: const Icon(Icons.settings_voice_outlined, size: 18),
-                    label: const Text('トランシーバー'),
+                    label: const FittedBox(fit: BoxFit.scaleDown, child: Text('トランシーバー', maxLines: 1)),
                   ),
                 ),
               ],
