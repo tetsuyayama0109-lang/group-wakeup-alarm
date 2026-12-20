@@ -86,7 +86,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
           children: [
-            const Text('グループ目覚まし', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
+            const Text('WAKE', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
             const SizedBox(height: 6),
             const Text('仲間と起こし合う目覚ましです。', style: TextStyle(color: AppColors.muted)),
             const SizedBox(height: 28),

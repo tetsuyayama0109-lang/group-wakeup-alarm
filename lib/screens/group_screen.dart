@@ -517,7 +517,7 @@ class _WalkieCard extends StatelessWidget {
 /// 友だちを招待する：LINEなどで送るか、コードをコピーする。
 Future<void> _showInvite(BuildContext context, String groupName, String code) {
   final link = 'https://group-wakeup.web.app/?code=$code';
-  final text = 'グループ目覚まし「$groupName」に招待します。\n下のリンクを開いて、名前を入れたら参加できます（招待コード $code）\n$link';
+  final text = 'WAKEのグループ「$groupName」に招待します。\n下のリンクを開いて、名前を入れたら参加できます（招待コード $code）\n$link';
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: AppColors.sheet,

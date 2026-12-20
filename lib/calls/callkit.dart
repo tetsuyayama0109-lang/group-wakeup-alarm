@@ -84,8 +84,8 @@ class CallKitBridge {
       CallKitParams(
         id: c.uuid,
         nameCaller: _nameOf(c.peerId),
-        appName: 'グループ目覚まし',
-        handle: 'グループ目覚まし',
+        appName: 'WAKE',
+        handle: 'WAKE',
         type: 0,
         duration: 60000,
         extra: {'callId': c.id},

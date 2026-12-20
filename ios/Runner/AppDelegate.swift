@@ -52,10 +52,10 @@ import SwiftUI
     let data = flutter_callkit_incoming.Data(
       id: id,
       nameCaller: p["nameCaller"] as? String ?? "メンバー",
-      handle: "グループ目覚まし",
+      handle: "WAKE",
       type: 0
     )
-    data.appName = "グループ目覚まし"
+    data.appName = "WAKE"
     data.duration = 60000
     data.extra = ["callId": p["callId"] as? String ?? "", "groupId": p["groupId"] as? String ?? "", "from": p["from"] as? String ?? ""] as NSDictionary
     SwiftFlutterCallkitIncomingPlugin.sharedInstance?.showCallkitIncoming(data, fromPushKit: true, completion: {
@@ -198,7 +198,7 @@ final class PttBridge: NSObject, PTChannelManagerDelegate, PTChannelRestorationD
   // MARK: PTChannelRestorationDelegate
 
   func channelDescriptor(restoredChannelUUID channelUUID: UUID) -> PTChannelDescriptor {
-    PTChannelDescriptor(name: "グループ目覚まし", image: nil)
+    PTChannelDescriptor(name: "WAKE", image: nil)
   }
 }
 
