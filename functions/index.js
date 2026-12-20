@@ -13,6 +13,9 @@ const http2 = require('node:http2');
 const APNS_KEY = defineSecret('APNS_KEY');
 const APNS_KEY_ID = defineSecret('APNS_KEY_ID');
 const APNS_TEAM_ID = defineSecret('APNS_TEAM_ID');
+// Apple の鍵が入るまでは、鍵が必要な関数（iPhoneアプリ用）は公開しない。
+// Apple Developer 登録後、公開の仕組みで APPLE_READY=1 を付けると公開される。
+const APPLE_READY = process.env.APPLE_READY === '1';
 const BUNDLE_ID = 'com.groupwakeup.groupWakeup';
 
 initializeApp();
@@ -77,7 +80,7 @@ exports.notifyMessage = onDocumentCreated(
 );
 
 // トランシーバーで話した → 同じグループのメンバーのiPhoneで、そのまま声を流す（Push to Talk 通知）
-exports.notifyTalk = onDocumentCreated(
+if (APPLE_READY) exports.notifyTalk = onDocumentCreated(
   { document: 'groups/{groupId}/talks/{talkId}', region: REGION, secrets: [APNS_KEY, APNS_KEY_ID, APNS_TEAM_ID] },
   async (event) => {
     const t = event.data && event.data.data();
@@ -101,7 +104,7 @@ exports.notifyTalk = onDocumentCreated(
 );
 
 // 個人あてのトランシーバー → その人のiPhoneだけで、ロック中でもそのまま声を流す
-exports.notifyDirectTalk = onDocumentCreated(
+if (APPLE_READY) exports.notifyDirectTalk = onDocumentCreated(
   { document: 'groups/{groupId}/direct/{talkId}', region: REGION, secrets: [APNS_KEY, APNS_KEY_ID, APNS_TEAM_ID] },
   async (event) => {
     const t = event.data && event.data.data();
@@ -215,7 +218,7 @@ async function sendSafely(db, uid, message) {
 
 
 // 電話がかかった → 受ける人のiPhoneを、ロック中でも普通の電話のように鳴らす（VoIP通知）
-exports.ringCall = onDocumentCreated(
+if (APPLE_READY) exports.ringCall = onDocumentCreated(
   { document: 'groups/{groupId}/calls/{callId}', region: REGION, secrets: [APNS_KEY, APNS_KEY_ID, APNS_TEAM_ID] },
   async (event) => {
     const c = event.data && event.data.data();
