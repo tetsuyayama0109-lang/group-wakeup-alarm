@@ -98,6 +98,31 @@ exports.notifyTalk = onDocumentCreated(
   },
 );
 
+// 個人あてのトランシーバー → その人のiPhoneだけで、ロック中でもそのまま声を流す
+exports.notifyDirectTalk = onDocumentCreated(
+  { document: 'groups/{groupId}/direct/{talkId}', region: REGION, secrets: [APNS_KEY, APNS_KEY_ID, APNS_TEAM_ID] },
+  async (event) => {
+    const t = event.data && event.data.data();
+    if (!t || !t.from || !t.to) return;
+    const db = getFirestore();
+    const { groupId, talkId } = event.params;
+    const [fromMember, user] = await Promise.all([
+      db.doc(`groups/${groupId}/members/${t.from}`).get(),
+      db.doc(`users/${t.to}`).get(),
+    ]);
+    const name = fromMember.get('name') || 'メンバー';
+    const token = user.get('pttToken');
+    if (!token || user.get('pttGroupId') !== groupId) return;
+    // アプリ側は "d:" で始まるものを個人あてとして読み込む
+    const status = await sendApns(token, `${BUNDLE_ID}.voip-ptt`, 'pushtotalk', {
+      activeSpeaker: `${name}（あなたにだけ）`,
+      groupId,
+      talkId: `d:${talkId}`,
+    });
+    if (status === 410 || status === 400) await db.doc(`users/${t.to}`).update({ pttToken: null });
+  },
+);
+
 // 送れない通知用ID（アプリを消した端末など）は消しておく
 async function sendSafely(db, uid, message) {
   try {

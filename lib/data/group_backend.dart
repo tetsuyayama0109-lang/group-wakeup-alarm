@@ -71,6 +71,15 @@ abstract class GroupBackend {
   /// トランシーバーで話した声を、グループ全員に送る。
   Future<void> sendTalk(Uint8List audio, int seconds);
 
+  /// 自分あて・自分から送った、個人あてのトランシーバーの声（最近1時間、古い順）。
+  Stream<List<Talk>> directTalks();
+
+  /// 1人にだけトランシーバーの声を送る。
+  Future<void> sendDirectTalk(String to, Uint8List audio, int seconds);
+
+  /// 個人あての声を1つ読み込む（ロック中に届いたとき）。
+  Future<Talk?> directTalk(String id);
+
   /// トランシーバーの声を1件読む（iPhoneのロック中に届いたときに使う）。
   Future<Talk?> talk(String id);
 
@@ -136,10 +145,13 @@ String dayKey(DateTime d) =>
 /// 自分あてに届いた声。
 /// トランシーバーで話した声（グループ全員に届く）。
 class Talk {
-  const Talk({required this.id, required this.from, required this.seconds, required this.at, this.audio});
+  const Talk({required this.id, required this.from, required this.seconds, required this.at, this.audio, this.to});
 
   final String id;
   final String from;
+
+  /// 個人あてのときの相手。グループ全員あてなら null。
+  final String? to;
   final int seconds;
   final DateTime at;
   final Uint8List? audio;

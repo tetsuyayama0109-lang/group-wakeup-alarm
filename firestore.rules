@@ -214,6 +214,27 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time;
         allow update, delete: if false;
       }
+
+      // 個人あてのトランシーバー：送った人と受け取る人だけが読める
+      match /direct/{talkId} {
+        allow read: if signedIn()
+          && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
+        allow create: if isMember(groupId)
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.to is string
+          && request.resource.data.to != request.auth.uid
+          && request.resource.data.to in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds
+          && request.resource.data.keys().hasOnly(['from', 'to', 'seconds', 'audio', 'createdAt'])
+          && request.resource.data.seconds is int
+          && request.resource.data.seconds >= 1
+          && request.resource.data.seconds <= 30
+          && request.resource.data.audio is bytes
+          && request.resource.data.audio.size() < 900000
+          && request.resource.data.createdAt == request.time;
+        allow delete: if signedIn()
+          && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
+        allow update: if false;
+      }
     }
   }
 }

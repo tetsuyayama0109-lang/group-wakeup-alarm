@@ -7,8 +7,9 @@ import '../state/models.dart';
 import '../theme.dart';
 import '../widgets/time_wheel.dart';
 import '../widgets/common.dart';
+import '../widgets/talk_button.dart';
 import 'alarm_screen.dart';
-import 'call_screen.dart';
+import 'direct_walkie.dart';
 import 'incoming_call_screen.dart';
 import 'group_switcher.dart';
 import 'record_screen.dart';
@@ -121,7 +122,7 @@ class GroupScreen extends StatelessWidget {
                 _MemberCard(
                   member: m,
                   onVoice: () => open(RecordScreen(memberId: m.id)),
-                  onCall: () => open(CallScreen(memberId: m.id)),
+                  onCall: () => showDirectWalkie(context, m),
                 ),
               const SizedBox(height: 8),
             ],
@@ -229,7 +230,7 @@ class _MemberCard extends StatelessWidget {
                 StatusPill(member.status),
             ],
           ),
-          // ほかのメンバーには、いつでも声を送れる・電話できる（寝坊中の人は目立たせる）
+          // ほかのメンバーには、いつでも声を送れる・その人だけにトランシーバーで話せる（寝坊中の人は目立たせる）
           if (onVoice != null) ...[
             const SizedBox(height: 10),
             Row(
@@ -251,8 +252,8 @@ class _MemberCard extends StatelessWidget {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: onCall,
-                    icon: const Icon(Icons.call_outlined, size: 18),
-                    label: const Text('電話'),
+                    icon: const Icon(Icons.settings_voice_outlined, size: 18),
+                    label: const Text('トランシーバー'),
                   ),
                 ),
               ],
@@ -450,19 +451,6 @@ class _WalkieCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final last = state.talks.lastOrNull;
-    final talking = state.talking;
-
-    Future<void> down() async {
-      if (!await state.startTalk() && context.mounted) {
-        showToast(context, 'マイクが使えません。マイクの許可を確かめてください');
-      }
-    }
-
-    Future<void> up() async {
-      final sent = await state.endTalk();
-      if (context.mounted) showToast(context, sent ? 'みんなに届けました' : '短すぎたので送りませんでした（1秒以上話してください）');
-    }
-
     return AppCard(
       padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
       child: Row(
@@ -476,10 +464,7 @@ class _WalkieCard extends StatelessWidget {
                   style: TextStyle(color: AppColors.accent, fontSize: 13, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  talking ? '話しています…離すとみんなに届きます' : 'ボタンを押しているあいだ話せます。みんなのスマホからそのまま流れます',
-                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
-                ),
+                Text(talkHint(state), style: const TextStyle(color: AppColors.muted, fontSize: 12)),
                 if (last != null) ...[
                   const SizedBox(height: 6),
                   InkWell(
@@ -506,31 +491,7 @@ class _WalkieCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          Semantics(
-            button: true,
-            label: '押しているあいだ話す',
-            child: Listener(
-              onPointerDown: (_) => down(),
-              onPointerUp: (_) => up(),
-              onPointerCancel: (_) => up(),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: talking ? AppColors.late : AppColors.accent,
-                  boxShadow: [
-                    BoxShadow(
-                      color: (talking ? AppColors.late : AppColors.accent).withValues(alpha: 0.45),
-                      blurRadius: talking ? 24 : 12,
-                    ),
-                  ],
-                ),
-                child: Icon(talking ? Icons.mic : Icons.mic_none, size: 34, color: AppColors.onAccent),
-              ),
-            ),
-          ),
+          const TalkButton(),
         ],
       ),
     );
