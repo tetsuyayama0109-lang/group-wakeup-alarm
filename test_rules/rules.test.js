@@ -222,3 +222,20 @@ test('個人あてのトランシーバー：送った人と受け取る人だ�
   await assertFails(deleteDoc(doc(db('carol'), 'groups/g1/direct/d1')));
   await assertSucceeds(deleteDoc(doc(db('bob'), 'groups/g1/direct/d1')));
 });
+
+test('リアルタイムのトランシーバー：話す人と聞く人だけがつなげる', async () => {
+  await createGroup('alice');
+  await join('bob');
+  await join('carol');
+  const offer = (from, to) => ({ from, to, status: 'offer', offer: { type: 'offer', sdp: 'x' }, createdAt: serverTimestamp() });
+  await assertSucceeds(setDoc(doc(db('alice'), 'groups/g1/live/l1'), offer('alice', 'bob')));
+  await assertSucceeds(getDocs(query(collection(db('bob'), 'groups/g1/live'), where('to', '==', 'bob'))));
+  await assertFails(getDoc(doc(db('carol'), 'groups/g1/live/l1')));
+  await assertSucceeds(updateDoc(doc(db('bob'), 'groups/g1/live/l1'), { status: 'answered', answer: { type: 'answer', sdp: 'y' } }));
+  await assertFails(updateDoc(doc(db('carol'), 'groups/g1/live/l1'), { status: 'ended' }));
+  await assertSucceeds(updateDoc(doc(db('alice'), 'groups/g1/live/l1'), { status: 'ended' }));
+  await assertFails(setDoc(doc(db('alice'), 'groups/g1/live/l2'), offer('bob', 'alice')));
+  await assertFails(setDoc(doc(db('alice'), 'groups/g1/live/l3'), offer('alice', 'eve')));
+  await assertSucceeds(addDoc(collection(db('alice'), 'groups/g1/live/l1/callerCandidates'), { from: 'alice', candidate: 'c' }));
+  await assertFails(addDoc(collection(db('eve'), 'groups/g1/live/l1/callerCandidates'), { from: 'eve', candidate: 'c' }));
+});

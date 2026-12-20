@@ -7,14 +7,33 @@ import 'package:web/web.dart' as web;
 web.AudioContext? _ctx;
 web.AudioBufferSourceNode? _current;
 
+/// 録音中か。iPhone（iOS 17以降）は「再生だけ」の設定だとマイクが止まるので、録音中は切り替える。
+bool _recording = false;
+
+void _setSessionType(String type) {
+  try {
+    final session = web.window.navigator.getProperty<JSObject?>('audioSession'.toJS);
+    session?.setProperty('type'.toJS, type.toJS);
+  } catch (_) {}
+}
+
+/// 録音を始める前に呼ぶ（マイクを使えるようにする）。
+void beginWebRecording() {
+  _recording = true;
+  _setSessionType('play-and-record');
+}
+
+/// 録音が終わったら呼ぶ（マナースイッチに関係なく鳴る設定に戻す）。
+void endWebRecording() {
+  _recording = false;
+  _setSessionType('playback');
+}
+
 /// 音を鳴らせるようにする。iPhoneでは、タップの処理の中で呼ばないと効かない。
 /// 一度鳴らせる状態にすると、そのあとはタップなしでも鳴らせる（画面がついているあいだ）。
 void unlockWebAudio() {
-  try {
-    // iOS 17以降：マナースイッチに関係なく、音楽と同じように鳴らす
-    final session = web.window.navigator.getProperty<JSObject?>('audioSession'.toJS);
-    session?.setProperty('type'.toJS, 'playback'.toJS);
-  } catch (_) {}
+  // iOS 17以降：マナースイッチに関係なく、音楽と同じように鳴らす（録音中はマイクのため切り替えない）
+  if (!_recording) _setSessionType('playback');
   try {
     final ctx = _ctx ??= web.AudioContext();
     ctx.resume();

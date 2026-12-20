@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'calls/call_service.dart';
 import 'calls/callkit.dart';
+import 'calls/live_talk.dart';
 import 'data/firestore_backend.dart';
 import 'firebase_options.dart';
 import 'push/push.dart';
@@ -107,6 +108,7 @@ class _LiveAppState extends State<LiveApp> {
     final state = AppState.live(b, walkie: _walkie)..groups = _groupActions();
     final calls = CallService(FirebaseFirestore.instance, b.uid, b.groupId);
     state.calls = calls;
+    state.live = LiveTalk(FirebaseFirestore.instance, b.uid, b.groupId);
     _callKit = CallKitBridge(calls, (uid) => state.members.where((m) => m.id == uid).firstOrNull?.name ?? 'メンバー')
       ..start();
     return state;
@@ -138,6 +140,7 @@ class _LiveAppState extends State<LiveApp> {
     setState(() => _state = _live(b));
     oldCallKit?.dispose();
     old?.calls?.dispose();
+    old?.live?.dispose();
     old?.dispose();
   }
 
@@ -145,6 +148,7 @@ class _LiveAppState extends State<LiveApp> {
   void dispose() {
     _callKit?.dispose();
     _state?.calls?.dispose();
+    _state?.live?.dispose();
     _state?.dispose();
     super.dispose();
   }

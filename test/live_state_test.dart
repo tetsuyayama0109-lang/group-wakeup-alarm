@@ -387,6 +387,46 @@ void main() {
     expect(s.talksWith('u2').length, 1);
   });
 
+  test('開いている間に届いた「声を送る」の声は、すぐ1回流れる（開いたときにあった声は流さない）', () async {
+    final voice = FakeVoiceIO();
+    final b = FakeBackend();
+    final s = AppState.live(b, now: now, voice: voice);
+    b.membersCtrl.add([
+      const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 430),
+      const RemoteMember(id: 'u2', name: 'さき', plannedMinute: 430),
+    ]);
+    final old = wavFromPcm16(Uint8List(10));
+    final fresh = wavFromPcm16(Uint8List(40));
+    final arrived = <String>[];
+    s.incomingVoice.listen(arrived.add);
+    // 開いたとき：すでにあった声
+    b.voicesCtrl.add([RemoteVoice(from: 'u2', clipId: 'old', at: now)]);
+    b.clipsCtrl.add([VoiceClip(id: 'old', title: 'a', seconds: 1, by: '', audio: old, ownerId: 'u2', remote: true)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(voice.lastPlayed, isNull);
+
+    // 新しい声：届いた知らせが先、録音があとから届いても流れる
+    b.voicesCtrl.add([
+      RemoteVoice(from: 'u2', clipId: 'new', at: now.add(const Duration(minutes: 1))),
+      RemoteVoice(from: 'u2', clipId: 'old', at: now),
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    expect(voice.lastPlayed, isNull);
+    b.clipsCtrl.add([
+      VoiceClip(id: 'old', title: 'a', seconds: 1, by: '', audio: old, ownerId: 'u2', remote: true),
+      VoiceClip(id: 'new', title: 'b', seconds: 2, by: '', audio: fresh, ownerId: 'u2', remote: true),
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    expect(voice.lastPlayed, same(fresh));
+    expect(arrived, ['u2']);
+
+    // 同じ声は二度流さない
+    voice.lastPlayed = null;
+    b.clipsCtrl.add([VoiceClip(id: 'new', title: 'b', seconds: 2, by: '', audio: fresh, ownerId: 'u2', remote: true)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(voice.lastPlayed, isNull);
+  });
+
   test('アラームが鳴っている最中に声が届いたら、鳴らす声がその声に変わる', () async {
     final (b, s) = await setup();
     expect(s.alarmVoice.clip.id, 'builtin:beep');

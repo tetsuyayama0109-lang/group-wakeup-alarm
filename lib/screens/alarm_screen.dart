@@ -26,6 +26,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
     super.didChangeDependencies();
     if (!_started) {
       _started = true;
+      _state.alarmRinging = true;
       _state.addListener(_onState);
       _ring();
     }
@@ -49,6 +50,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
 
   @override
   void dispose() {
+    _state.alarmRinging = false;
     _state.removeListener(_onState);
     _loop?.cancel();
     _state.voice.stopPlayback();

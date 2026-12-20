@@ -5,6 +5,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import '../platform/web_audio.dart';
+
 /// 通話の段階。
 enum CallPhase { idle, calling, ringing, connecting, connected, ended }
 
@@ -101,6 +103,7 @@ class CallService {
 
   Future<RTCPeerConnection> _open(String callId, {required bool caller}) async {
     await _ensureRenderer();
+    beginWebRecording();
     _local = await navigator.mediaDevices.getUserMedia({'audio': true, 'video': false});
     final pc = await createPeerConnection(_config);
     _pc = pc;
@@ -231,6 +234,7 @@ class CallService {
     }
     await _local?.dispose();
     _local = null;
+    endWebRecording();
     await _pc?.close();
     _pc = null;
     if (_rendererReady) remoteRenderer.srcObject = null;
