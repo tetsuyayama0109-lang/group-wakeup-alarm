@@ -115,6 +115,13 @@ test('声はグループの録音をメンバーに送れる。目覚まし音�
   await assertFails(addDoc(collection(db('bob'), 'groups/g1/voices'), voice('alice', 'alice', 'c1')));
   await assertFails(addDoc(collection(db('bob'), 'groups/g1/voices'), voice('bob', 'eve', 'c1')));
   await assertFails(addDoc(collection(db('bob'), 'groups/g1/voices'), voice('bob', 'alice', 'nope')));
+  // 片づけ：送った人か受け取った人だけが消せる
+  await assertSucceeds(setDoc(doc(db('bob'), 'groups/g1/voices/v9'), voice('bob', 'alice', 'c1')));
+  await assertSucceeds(setDoc(doc(db('bob'), 'groups/g1/voices/v8'), voice('bob', 'alice', 'c1')));
+  await join('carol');
+  await assertFails(deleteDoc(doc(db('carol'), 'groups/g1/voices/v9')));
+  await assertSucceeds(deleteDoc(doc(db('alice'), 'groups/g1/voices/v9')));
+  await assertSucceeds(deleteDoc(doc(db('bob'), 'groups/g1/voices/v8')));
   await assertSucceeds(updateDoc(doc(db('alice'), 'groups', 'g1'), { groupClipId: 'c1' }));
   await assertFails(updateDoc(doc(db('alice'), 'groups', 'g1'), { groupClipId: 'nope' }));
   await assertSucceeds(setDoc(doc(db('bob'), 'groups/g1/clips/c2'), clip('bob')));
@@ -200,6 +207,9 @@ test('トランシーバー：メンバーだけが話せて聞ける', async ()
   await assertFails(setDoc(doc(db('eve'), 'groups/g1/talks/t3'), talk('eve')));
   await assertFails(setDoc(doc(db('alice'), 'groups/g1/talks/t4'), talk('alice', 31)));
   await assertFails(updateDoc(doc(db('alice'), 'groups/g1/talks/t1'), { seconds: 3 }));
+  // 片づけ：話した人だけが自分の録音を消せる
+  await assertFails(deleteDoc(doc(db('bob'), 'groups/g1/talks/t1')));
+  await assertSucceeds(deleteDoc(doc(db('alice'), 'groups/g1/talks/t1')));
 });
 
 test('個人あてのトランシーバー：送った人と受け取る人だけが聞ける', async () => {

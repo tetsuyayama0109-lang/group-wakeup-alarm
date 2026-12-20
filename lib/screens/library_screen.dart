@@ -97,7 +97,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             '録音',
             style: TextStyle(color: AppColors.muted, fontSize: 13, fontWeight: FontWeight.w700),
           ),
-          if (state.clips.isEmpty) ...[
+          if (state.libraryClips.isEmpty) ...[
             const SizedBox(height: 20),
             const Icon(Icons.library_music_outlined, size: 48, color: AppColors.muted),
             const SizedBox(height: 12),
@@ -107,7 +107,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               style: TextStyle(color: AppColors.muted, fontSize: 14, height: 1.7),
             ),
           ],
-          for (final c in state.clips) ...[
+          for (final c in state.libraryClips) ...[
             const SizedBox(height: 10),
             AppCard(
               borderColor: c.id == state.groupClipId ? AppColors.accent : null,

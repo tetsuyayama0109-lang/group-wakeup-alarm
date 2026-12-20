@@ -197,7 +197,9 @@ service cloud.firestore {
           && request.resource.data.to in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds
           && exists(/databases/$(database)/documents/groups/$(groupId)/clips/$(request.resource.data.clipId))
           && request.resource.data.createdAt == request.time;
-        allow update, delete: if false;
+        // 古くなった記録は、送った人か受け取った人が消せる
+        allow delete: if signedIn() && request.auth.uid in [resource.data.to, resource.data.from];
+        allow update: if false;
       }
 
       // トランシーバーの声：メンバーだけが話せて、メンバーだけが聞ける。30秒まで
@@ -212,7 +214,9 @@ service cloud.firestore {
           && request.resource.data.audio is bytes
           && request.resource.data.audio.size() < 900000
           && request.resource.data.createdAt == request.time;
-        allow update, delete: if false;
+        // 話した人は自分の録音を消せる（古くなったものの片づけ）
+        allow delete: if isMember(groupId) && resource.data.from == request.auth.uid;
+        allow update: if false;
       }
 
       // リアルタイムのトランシーバー：つなぐための情報。話す人と聞く人だけが使える

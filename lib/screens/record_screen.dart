@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
@@ -76,8 +78,9 @@ class _RecordScreenState extends State<RecordScreen> {
                                     showToast(context, '録音できませんでした。マイクの許可を確かめて、録り直してください');
                                     return;
                                   }
-                                  state.sendNewRecording(target.id, audio: audio, seconds: _rec.seconds);
-                                  done('${target.name}さんに声を送りました。ライブラリにも保存しました');
+                                  final seconds = _rec.seconds;
+                                  state.sendNewRecording(target.id, audio: audio, seconds: seconds);
+                                  _askSave(context, state, target.name, audio, seconds);
                                 },
                                 child: const Text('送信する'),
                               ),
@@ -85,7 +88,7 @@ class _RecordScreenState extends State<RecordScreen> {
                           ],
                         ),
                 ),
-              ] else if (state.clips.isEmpty)
+              ] else if (state.libraryClips.isEmpty)
                 const Expanded(
                   child: Center(
                     child: Text(
@@ -98,10 +101,10 @@ class _RecordScreenState extends State<RecordScreen> {
               else
                 Expanded(
                   child: ListView.separated(
-                    itemCount: state.clips.length,
+                    itemCount: state.libraryClips.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, i) {
-                      final c = state.clips[i];
+                      final c = state.libraryClips[i];
                       return AppCard(
                         child: Row(
                           children: [
@@ -136,4 +139,24 @@ class _RecordScreenState extends State<RecordScreen> {
       ),
     );
   }
+}
+
+/// 送ったあとに「ライブラリに保存する？」を聞く。保存しなければ、送った声は24時間で消える。
+Future<void> _askSave(BuildContext context, AppState state, String name, Uint8List? audio, int seconds) async {
+  final save = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (c) => AlertDialog(
+      title: Text('$nameさんに声を送りました'),
+      content: const Text('この声をライブラリに保存しますか？\n保存すると、あとでほかの人に送ったり、目覚まし音にしたりできます。保存しない場合、24時間で消えます。'),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('保存しない')),
+        FilledButton(onPressed: () => Navigator.of(c).pop(true), child: const Text('保存する')),
+      ],
+    ),
+  );
+  if (save == true) state.saveRecording(title: '$nameさんへ送った声', audio: audio, seconds: seconds);
+  if (!context.mounted) return;
+  showToast(context, save == true ? 'ライブラリに保存しました' : '$nameさんに声を送りました');
+  Navigator.of(context).pop();
 }

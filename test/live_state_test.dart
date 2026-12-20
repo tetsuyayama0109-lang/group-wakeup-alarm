@@ -54,6 +54,9 @@ class FakeBackend implements GroupBackend {
   @override
   Future<void> sendVoice(String memberId, String clipId) async => calls.add('send $memberId $clipId');
   @override
+  Future<void> cleanupOld(Duration keep) async => cleanups.add(keep);
+  final cleanups = <Duration>[];
+  @override
   Future<void> setGroupClip(String clipId) async => calls.add('group $clipId');
 
   final talksCtrl = StreamController<List<Talk>>.broadcast();
@@ -455,5 +458,16 @@ void main() {
     expect(notAwakeStatus(9 * 60 + 59, 7 * 60), WakeStatus.sleeping);
     expect(notAwakeStatus(10 * 60, 7 * 60), WakeStatus.noRecord);
     expect(notAwakeStatus(15 * 60, 7 * 60), WakeStatus.noRecord);
+  });
+
+  test('開いたときに、24時間より前の声を片づける。送った録音はライブラリに出さない', () async {
+    final (b, s) = await setup();
+    expect(b.cleanups, [const Duration(hours: 24)]);
+    final other = s.members.firstWhere((m) => m.id != s.me.id);
+    s.sendNewRecording(other.id, seconds: 2);
+    expect(s.clips.any((c) => c.title.endsWith(AppState.sentSuffix)), isTrue);
+    expect(s.libraryClips.any((c) => c.title.endsWith(AppState.sentSuffix)), isFalse);
+    s.saveRecording(title: '${other.name}さんへ送った声', seconds: 2);
+    expect(s.libraryClips.any((c) => c.title == '${other.name}さんへ送った声'), isTrue);
   });
 }

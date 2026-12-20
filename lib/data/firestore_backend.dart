@@ -373,6 +373,43 @@ class FirestoreBackend implements GroupBackend {
   }
 
   @override
+  Future<void> cleanupOld(Duration keep) async {
+    final cutoff = DateTime.now().subtract(keep);
+    final group = await _group.get();
+    final groupClip = group.data()?['groupClipId'] as String?;
+    // 「宛先が自分」と「日時が古い」を同時に条件にすると、Firestoreに専用の索引が要る。
+    // 索引なしで動くよう、宛先だけで取り出して、古さはここで見る。
+    Future<void> purge(
+      Query<Map<String, dynamic>> q, {
+      bool Function(QueryDocumentSnapshot<Map<String, dynamic>>)? keepIf,
+    }) async {
+      final snap = await q.get();
+      for (final d in snap.docs) {
+        final at = (d.data()['createdAt'] as Timestamp?)?.toDate();
+        if (at == null || !at.isBefore(cutoff)) continue;
+        if (keepIf != null && keepIf(d)) continue;
+        try {
+          await d.reference.delete();
+        } catch (_) {}
+      }
+    }
+
+    // 声を送った記録（自分あて・自分から）
+    await purge(_group.collection('voices').where('to', isEqualTo: uid));
+    await purge(_group.collection('voices').where('from', isEqualTo: uid));
+    // 個人あてのトランシーバー（自分あて・自分から）
+    await purge(_group.collection('direct').where('to', isEqualTo: uid));
+    await purge(_group.collection('direct').where('from', isEqualTo: uid));
+    // グループのトランシーバー（自分が話した分）
+    await purge(_group.collection('talks').where('from', isEqualTo: uid));
+    // 「〇〇さんへの録音」：声を送るために作った録音。ライブラリで自分で作った録音と、グループの目覚まし音は残す
+    await purge(
+      _group.collection('clips').where('ownerId', isEqualTo: uid),
+      keepIf: (d) => d.id == groupClip || !(d.data()['title'] as String? ?? '').endsWith('さんへの録音'),
+    );
+  }
+
+  @override
   Future<void> setGroupClip(String clipId) => _group.update({'groupClipId': clipId});
 
   @override

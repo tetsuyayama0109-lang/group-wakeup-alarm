@@ -61,6 +61,9 @@ class AppState extends ChangeNotifier {
     _ticker = Timer.periodic(const Duration(seconds: 15), (_) {
       if (_lastRemote != null) _onMembers(_lastRemote!);
     });
+    // 届いてから24時間たった声やトランシーバーの録音は消す（開いたときと、1時間ごと）
+    _cleanup();
+    _cleanupTimer = Timer.periodic(const Duration(hours: 1), (_) => _cleanup());
     _subs.add(server.messages().listen(_onMessages));
     _subs.add(server.clips().listen(_onClips));
     _subs.add(
@@ -266,6 +269,7 @@ class AppState extends ChangeNotifier {
     _worldSub?.cancel();
     _incoming.close();
     _talkLimit?.cancel();
+    _cleanupTimer?.cancel();
     _autoSent.close();
     _incomingDirect.close();
     _incomingVoice.close();
@@ -629,7 +633,7 @@ class AppState extends ChangeNotifier {
   /// 新しく録音した声を送る。ライブラリにも保存する。
   VoiceClip sendNewRecording(String memberId, {Uint8List? audio, int seconds = 8}) {
     final target = member(memberId);
-    final clip = _addClip('${target.name}さんへの録音', seconds, audio);
+    final clip = _addClip('${target.name}$sentSuffix', seconds, audio);
     target.voicesReceived++;
     if (audio != null) {
       _send((b) async => b.sendVoice(target.id, await b.addClip(clip.title, seconds, audio)));
@@ -639,6 +643,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     return clip;
   }
+
+  /// 声を送るために作った録音のタイトルの終わり。これで終わる録音はライブラリに出さず、24時間で消える。
+  static const sentSuffix = 'さんへの録音';
+
+  /// ライブラリに出す録音：自分で保存したものと、グループの目覚まし音。
+  List<VoiceClip> get libraryClips => clips.where((c) => !c.title.endsWith(sentSuffix) || c.id == groupClipId).toList();
 
   /// 送らずにライブラリへ保存する。タイトルが空なら「新しい録音 N」。
   VoiceClip saveRecording({String title = '', Uint8List? audio, int seconds = 8}) {
@@ -702,15 +712,25 @@ class AppState extends ChangeNotifier {
   }
 
   /// 今日自分あてに届いた声（新しい順）。録音がまだ読み込めていないものは除く。
+  /// 届いた声や録音を残しておく時間。
+  static const keepVoicesFor = Duration(hours: 24);
+  Timer? _cleanupTimer;
+
+  void _cleanup() {
+    backend?.cleanupOld(keepVoicesFor).catchError((Object _) {});
+  }
+
   List<({VoiceClip clip, Member? from, DateTime at})> get voicesForMe => [
     for (final v in _voicesToMe)
-      if (clips.where((c) => c.id == v.clipId).firstOrNull case final c?)
-        (clip: c, from: members.where((m) => m.id == v.from).firstOrNull, at: v.at),
+      if (now.difference(v.at) < keepVoicesFor)
+        if (clips.where((c) => c.id == v.clipId).firstOrNull case final c?)
+          (clip: c, from: members.where((m) => m.id == v.from).firstOrNull, at: v.at),
   ];
 
   /// アラームで鳴らす声：今日自分あてに届いた一番新しい声。なければグループの目覚まし音。
   ({VoiceClip clip, Member? from}) get alarmVoice {
     for (final v in _voicesToMe) {
+      if (now.difference(v.at) >= keepVoicesFor) continue;
       final c = clips.where((c) => c.id == v.clipId).firstOrNull;
       if (c != null) return (clip: c, from: members.where((m) => m.id == v.from).firstOrNull);
     }
