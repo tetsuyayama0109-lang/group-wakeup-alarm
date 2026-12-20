@@ -55,6 +55,14 @@ class FakeBackend implements GroupBackend {
   Future<void> sendVoice(String memberId, String clipId) async => calls.add('send $memberId $clipId');
   @override
   Future<void> setGroupClip(String clipId) async => calls.add('group $clipId');
+
+  final groupWakeCtrl = StreamController<GroupWake?>.broadcast();
+  @override
+  Stream<GroupWake?> groupWake() => groupWakeCtrl.stream;
+  @override
+  Future<void> setGroupWake(int minute, String byName) async => calls.add('groupWake $minute');
+  @override
+  Future<void> applyGroupWake(int minute, int version) async => calls.add('apply $minute $version');
   @override
   Future<void> setPlannedMinute(int minute) async => calls.add('plan $minute');
 
@@ -142,7 +150,7 @@ void main() {
     final (_, s) = await setup();
     expect(s.clips, isEmpty);
     expect(s.worldPosts, isEmpty);
-    expect(s.groupClip.audio, isNull);
+    expect(s.groupClip.id, 'builtin:beep', reason: '録音がないあいだは標準の電子音');
     final yesterday = now.subtract(const Duration(days: 1));
     expect(s.wakeOrder(yesterday), isEmpty);
     expect(s.meLateOn(yesterday), isNull);
@@ -186,6 +194,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(s.clip('r9').by, 'さき');
     expect(s.alarmVoice.clip.id, 'r9');
+    expect(s.voicesForMe.single.from?.name, 'さき', reason: 'ホームの「あなたに届いた声」に出る');
     expect(s.alarmVoice.from?.name, 'さき');
     s.setGroupClip('r9');
     expect(b.calls, contains('group r9'));
@@ -240,10 +249,12 @@ void main() {
       const RemoteMember(id: 'u2', name: 'さき', plannedMinute: 420),
     ]);
     await Future<void>.delayed(Duration.zero);
-    expect(alarm.calls, ['schedule 430 起きる時間です 0']);
+    // 声が届いていなければ、標準の電子音で鳴らす
+    final beep = s.builtinClip('builtin:beep')!.audio!.length;
+    expect(alarm.calls, ['schedule 430 起きる時間です $beep']);
 
     s.setAlarmTime(400);
-    expect(alarm.calls.last, 'schedule 400 起きる時間です 0');
+    expect(alarm.calls.last, 'schedule 400 起きる時間です $beep');
 
     final wav = wavFromPcm16(Uint8List(100));
     b.clipsCtrl.add([VoiceClip(id: 'r9', title: '起きて', seconds: 2, by: '', audio: wav, ownerId: 'u2', remote: true)]);
@@ -258,5 +269,42 @@ void main() {
     s.setAlarmOn(false);
     expect(alarm.calls.last, 'cancel');
     s.dispose();
+  });
+
+  test('標準のアラーム音をグループの音にでき、ほかの人あての録音は勝手に鳴らない', () async {
+    final (b, s) = await setup();
+    final wav = wavFromPcm16(Uint8List(100));
+    b.clipsCtrl.add([VoiceClip(id: 'r1', title: 'みおさんへ', seconds: 2, by: '', audio: wav, ownerId: 'u2', remote: true)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.alarmVoice.clip.id, 'builtin:beep');
+    s.setGroupClip('builtin:chime');
+    expect(b.calls, contains('group builtin:chime'));
+    expect(s.alarmVoice.clip.title, 'チャイム');
+    expect(s.alarmVoice.clip.audio, isNotNull);
+    expect(s.builtinClips.length, 4);
+  });
+
+  test('みんなの起きる時刻を決めると、全員のアラームがその時刻になる', () async {
+    final (b, s) = await setup();
+    s.setGroupWakeTime(390);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.me.plannedMinute, 390);
+    expect(b.calls, contains('groupWake 390'));
+    expect(b.calls, contains('plan 390'));
+
+    // ほかのメンバーが 6:00 に決めた → 自分のアラームも合わせて、合わせたことを記録
+    b.calls.clear();
+    b.groupWakeCtrl.add(const GroupWake(minute: 360, byName: 'さき', version: 1000));
+    await Future<void>.delayed(Duration.zero);
+    expect(s.me.plannedMinute, 360);
+    expect(s.groupWake?.byName, 'さき');
+    expect(b.calls, ['apply 360 1000']);
+
+    // 合わせたあとに自分で変えるのは自由。同じ版では戻されない
+    s.setAlarmTime(375);
+    b.membersCtrl.add([const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 375, groupWakeSeen: 1000)]);
+    b.groupWakeCtrl.add(const GroupWake(minute: 360, byName: 'さき', version: 1000));
+    await Future<void>.delayed(Duration.zero);
+    expect(s.me.plannedMinute, 375);
   });
 }

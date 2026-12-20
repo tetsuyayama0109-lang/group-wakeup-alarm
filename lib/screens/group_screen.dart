@@ -11,6 +11,7 @@ import 'call_screen.dart';
 import 'chat_screen.dart';
 import 'home_shell.dart';
 import 'incoming_call_screen.dart';
+import 'group_switcher.dart';
 import 'library_screen.dart';
 import 'record_screen.dart';
 import 'sleep_screen.dart';
@@ -47,18 +48,37 @@ class GroupScreen extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: state.groupName,
-                          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                  child: Semantics(
+                    button: state.groups != null,
+                    label: 'グループを切り替える',
+                    child: InkWell(
+                      onTap: state.groups == null ? null : () => showGroupSwitcher(context),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(
+                                      text: state.groupName,
+                                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                                    ),
+                                    TextSpan(
+                                      text: '　${state.members.length}人',
+                                      style: const TextStyle(color: AppColors.muted, fontSize: 13),
+                                    ),
+                                  ],
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (state.groups != null) const Icon(Icons.expand_more, color: AppColors.muted, size: 20),
+                          ],
                         ),
-                        TextSpan(
-                          text: '　${state.members.length}人',
-                          style: const TextStyle(color: AppColors.muted, fontSize: 13),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -121,6 +141,7 @@ class GroupScreen extends StatelessWidget {
                 ),
               ],
             ),
+            if (state.voicesForMe.isNotEmpty) ...[const SizedBox(height: 12), const _ReceivedVoices()],
             const Padding(
               padding: EdgeInsets.fromLTRB(4, 16, 4, 8),
               child: Text(
@@ -273,16 +294,23 @@ class _MemberCard extends StatelessWidget {
                 StatusPill(member.status),
             ],
           ),
-          if (_late && onVoice != null) ...[
+          // ほかのメンバーには、いつでも声を送れる・電話できる（寝坊中の人は目立たせる）
+          if (onVoice != null) ...[
             const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
-                  child: FilledButton.icon(
-                    onPressed: onVoice,
-                    icon: const Icon(Icons.mic_none, size: 18),
-                    label: const Text('声を送る'),
-                  ),
+                  child: _late
+                      ? FilledButton.icon(
+                          onPressed: onVoice,
+                          icon: const Icon(Icons.mic_none, size: 18),
+                          label: const Text('声を送る'),
+                        )
+                      : OutlinedButton.icon(
+                          onPressed: onVoice,
+                          icon: const Icon(Icons.mic_none, size: 18),
+                          label: const Text('声を送る'),
+                        ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -317,6 +345,14 @@ class _AlarmCard extends StatelessWidget {
       if (t == null) return;
       state.setAlarmTime(t);
       if (context.mounted) showToast(context, 'アラームを${formatMinute(t)}にしました。みんなにも表示されます');
+    }
+
+    final groupWake = state.groupWake;
+    Future<void> pickForGroup() async {
+      final t = await showWakeTimePicker(context, groupWake?.minute ?? minute, title: 'みんなの起きる時刻');
+      if (t == null) return;
+      state.setGroupWakeTime(t);
+      if (context.mounted) showToast(context, 'みんなのアラームを${formatMinute(t)}にしました');
     }
 
     return AppCard(
@@ -380,6 +416,42 @@ class _AlarmCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
+          Material(
+            color: AppColors.neutralBg,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              onTap: pickForGroup,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.groups_outlined, size: 20, color: AppColors.accent),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            groupWake == null ? 'みんなの起きる時刻を決める' : 'みんなの起きる時刻  ${formatMinute(groupWake.minute)}',
+                            style: const TextStyle(color: AppColors.text, fontWeight: FontWeight.w600),
+                          ),
+                          Text(
+                            groupWake == null
+                                ? '決めると、メンバー全員のアラームがその時刻になります'
+                                : '${groupWake.byName.isEmpty ? 'メンバー' : groupWake.byName}さんが決めました・タップで変更',
+                            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right, color: AppColors.muted),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
           // iPhoneアプリでは端末が鳴らすので、おやすみモードはいらない
           if (state.nativeAlarm?.supported ?? false)
             Text(
@@ -393,6 +465,49 @@ class _AlarmCard extends StatelessWidget {
                 onPressed: state.alarmOn ? onSleep : null,
                 icon: const Icon(Icons.bedtime_outlined, size: 18),
                 label: const Text('おやすみモードにする'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 今日自分に届いた声。タップで聞ける。アラームの時刻には、一番新しい声で起こされる。
+class _ReceivedVoices extends StatelessWidget {
+  const _ReceivedVoices();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final voices = state.voicesForMe;
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'あなたに届いた声（${voices.length}件）',
+            style: const TextStyle(color: AppColors.accent, fontSize: 13, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 2),
+          const Text('アラームの時刻に、一番新しい声で起こします', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+          for (final v in voices.take(5))
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              leading: Avatar(v.from?.initial ?? '？', size: 32),
+              title: Text('${v.from?.name ?? 'メンバー'}さんから'),
+              subtitle: Text(
+                '${v.at.hour}:${v.at.minute.toString().padLeft(2, '0')} · ${v.clip.seconds}秒',
+                style: const TextStyle(color: AppColors.muted, fontSize: 12),
+              ),
+              trailing: IconButton(
+                tooltip: '聞く',
+                icon: const Icon(Icons.play_circle_fill, color: AppColors.accent, size: 32),
+                onPressed: () {
+                  if (!state.playClip(v.clip)) showToast(context, 'この声はまだ読み込み中です');
+                },
               ),
             ),
         ],

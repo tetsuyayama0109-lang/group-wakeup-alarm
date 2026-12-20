@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 /// 「ガラスの輪」デザインの配色：深い青緑の夜に、すりガラスと光る青緑。
 abstract final class AppColors {
   static const background = Color(0xFF0A1418);
+
+  /// 下から出る画面の背景（透けない色）。
+  static const sheet = Color(0xFF0F1E23);
   static const card = Color(0x0FFFFFFF);
   static const cardLine = Color(0x1FFFFFFF);
   static const avatar = Color(0x1AFFFFFF);

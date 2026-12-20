@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
+import '../audio/builtin_sounds.dart';
 import '../audio/native_alarm.dart';
 import '../calls/call_service.dart';
 import '../audio/voice_io.dart';
@@ -67,6 +68,13 @@ class AppState extends ChangeNotifier {
       }),
     );
     _subs.add(
+      server.groupWake().listen((w) {
+        groupWake = w;
+        _maybeApplyGroupWake();
+        notifyListeners();
+      }),
+    );
+    _subs.add(
       server.voicesToMe().listen((v) {
         _voicesToMe = v;
         notifyListeners();
@@ -111,6 +119,8 @@ class AppState extends ChangeNotifier {
     );
   }
 
+  /// 複数のグループの切り替え・追加。本番だけ（デモでは null）。
+  GroupActions? groups;
   Timer? _ticker;
   List<RemoteMember>? _lastRemote;
   List<RemoteVoice> _voicesToMe = const [];
@@ -159,17 +169,27 @@ class AppState extends ChangeNotifier {
   List<Member> get others => members.where((m) => m.id != myId).toList();
 
   /// グループの目覚まし音。録音がまだ1件もなければ電子音（音声データなし）。
-  VoiceClip get groupClip => clips.firstWhere(
-    (c) => c.id == groupClipId,
-    orElse: () => clips.isNotEmpty ? clips.first : VoiceClip(id: '', title: '電子音', seconds: 3, by: ''),
-  );
+  /// グループの目覚まし音。選ばれていなければ標準の「電子音」。
+  /// （以前は録音の1件目を使っていたが、ほかの人あての声が鳴ってしまうので使わない）
+  VoiceClip get groupClip =>
+      clips.where((c) => c.id == groupClipId).firstOrNull ?? builtinClip(groupClipId) ?? builtinClip(defaultSoundId)!;
+
+  /// 標準のアラーム音を、録音と同じ形で扱う。
+  VoiceClip? builtinClip(String id) {
+    final b = builtinSound(id);
+    if (b == null) return null;
+    return _builtinClips[id] ??= VoiceClip(id: b.id, title: b.title, seconds: b.seconds, by: 'アプリ', audio: b.wav());
+  }
+
+  final _builtinClips = <String, VoiceClip>{};
+  List<VoiceClip> get builtinClips => [for (final b in builtinSounds) builtinClip(b.id)!];
 
   /// せかいの朝クラブが見本（デモ）か。
   bool get worldIsSample => backend == null;
   int get awakeCount => members.where((m) => m.status == WakeStatus.awake).length;
 
   Member member(String id) => members.firstWhere((m) => m.id == id);
-  VoiceClip clip(String id) => clips.firstWhere((c) => c.id == id);
+  VoiceClip clip(String id) => clips.where((c) => c.id == id).firstOrNull ?? builtinClip(id)!;
 
   @override
   void dispose() {
@@ -193,7 +213,10 @@ class AppState extends ChangeNotifier {
           () {
             final woke = r.wokeAt != null && !r.wokeAt!.isBefore(today) ? r.wokeAt! : null;
             final wokeMinute = woke == null ? null : woke.hour * 60 + woke.minute;
-            if (r.id == myId) _remoteMyName = r.name;
+            if (r.id == myId) {
+              _remoteMyName = r.name;
+              _myGroupWakeSeen = r.groupWakeSeen;
+            }
             return Member(
               id: r.id,
               name: r.id == myId ? 'あなた' : r.name,
@@ -209,6 +232,36 @@ class AppState extends ChangeNotifier {
     // 自分を先頭に
     members.sort((a, b) => a.id == myId ? -1 : (b.id == myId ? 1 : 0));
     _mergeClips();
+    _maybeApplyGroupWake();
+  }
+
+  // ---- グループ共通の起きる時刻 ----
+
+  /// グループ共通の起きる時刻。未設定なら null。
+  GroupWake? groupWake;
+  int? _myGroupWakeSeen;
+  int _appliedLocally = 0;
+
+  /// だれかが「みんなの起きる時刻」を決めたら、自分のアラームもその時刻に合わせる。
+  /// 合わせたあとに自分で変えるのは自由。
+  void _maybeApplyGroupWake() {
+    final w = groupWake;
+    final seen = _myGroupWakeSeen;
+    if (w == null || seen == null || !hasMe) return;
+    if (w.version <= seen || w.version <= _appliedLocally) return;
+    _appliedLocally = w.version;
+    _setMyMinuteLocally(w.minute);
+    _send((b) => b.applyGroupWake(w.minute, w.version));
+  }
+
+  /// 「みんなの起きる時刻」を決める。自分のアラームもその時刻になる。
+  void setGroupWakeTime(int minute) {
+    groupWake = GroupWake(minute: minute, byName: _remoteMyName ?? 'あなた', version: groupWake?.version ?? 0);
+    _setMyMinuteLocally(minute);
+    _send((b) => b.setPlannedMinute(minute));
+    _send((b) => b.setGroupWake(minute, _remoteMyName ?? 'メンバー'));
+    _addMessage(ChatKind.system, '$_meLabelが、みんなの起きる時刻を${formatMinute(minute)}にしました');
+    notifyListeners();
   }
 
   void _onClips(List<VoiceClip> remote) {
@@ -360,7 +413,7 @@ class AppState extends ChangeNotifier {
   void setGroupClip(String clipId) {
     final c = clip(clipId);
     groupClipId = c.id;
-    if (c.remote) _send((b) => b.setGroupClip(c.id));
+    if (c.remote || BuiltinSound.isBuiltin(c.id)) _send((b) => b.setGroupClip(c.id));
     notifyListeners();
   }
 
@@ -376,9 +429,17 @@ class AppState extends ChangeNotifier {
   int ringOnce() {
     final c = alarmVoice.clip;
     if (playClip(c)) return c.seconds;
-    voice.play(alarmBeepWav());
-    return 3;
+    final beep = builtinClip(defaultSoundId)!;
+    voice.play(beep.audio!);
+    return beep.seconds;
   }
+
+  /// 今日自分あてに届いた声（新しい順）。録音がまだ読み込めていないものは除く。
+  List<({VoiceClip clip, Member? from, DateTime at})> get voicesForMe => [
+    for (final v in _voicesToMe)
+      if (clips.where((c) => c.id == v.clipId).firstOrNull case final c?)
+        (clip: c, from: members.where((m) => m.id == v.from).firstOrNull, at: v.at),
+  ];
 
   /// アラームで鳴らす声：今日自分あてに届いた一番新しい声。なければグループの目覚まし音。
   ({VoiceClip clip, Member? from}) get alarmVoice {
@@ -464,14 +525,18 @@ class AppState extends ChangeNotifier {
   }
 
   void setAlarmTime(int minute) {
+    _setMyMinuteLocally(minute);
+    _send((b) => b.setPlannedMinute(minute));
+    notifyListeners();
+  }
+
+  void _setMyMinuteLocally(int minute) {
     final m = me;
     m.plannedMinute = minute;
     if (m.status != WakeStatus.awake) {
       m.status = nowMinute >= minute ? WakeStatus.sleeping : WakeStatus.beforeAlarm;
     }
     _snoozeAt = null;
-    _send((b) => b.setPlannedMinute(minute));
-    notifyListeners();
   }
 
   void setAlarmOn(bool on) {
@@ -692,4 +757,14 @@ class AppScope extends InheritedNotifier<AppState> {
   const AppScope({super.key, required AppState state, required super.child}) : super(notifier: state);
 
   static AppState of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
+}
+
+/// 入っているグループの一覧・切り替え・追加。
+class GroupActions {
+  const GroupActions({required this.list, required this.switchTo, required this.create, required this.join});
+
+  final Future<List<({String id, String name})>> Function() list;
+  final Future<void> Function(String groupId) switchTo;
+  final Future<void> Function({required String groupName, required String myName, required int plannedMinute}) create;
+  final Future<bool> Function({required String code, required String myName, required int plannedMinute}) join;
 }
