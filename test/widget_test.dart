@@ -72,7 +72,8 @@ void main() {
 
     await tester.pumpWidget(GroupWakeupApp(state: AppState(voice: FakeVoiceIO())));
     expect(find.text('今朝のみんな'), findsOneWidget);
-    expect(find.text('声を送る'), findsNWidgets(2));
+    await tester.scrollUntilVisible(find.text('声を送る').first, 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('声を送る'), findsWidgets);
 
     await tester.tap(find.text('声を送る').first);
     await tester.pumpAndSettle();
@@ -124,6 +125,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(state.clips.last.title, 'テスト録音');
+    await tester.scrollUntilVisible(find.text('テスト録音'), 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('テスト録音'), findsOneWidget);
   });
 

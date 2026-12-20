@@ -83,11 +83,39 @@ class _LiveAppState extends State<LiveApp> {
       setState(() {
         _uid = r.uid;
         _error = null;
-        if (r.backend != null) _state = AppState.live(r.backend!);
+        if (r.backend != null) _state = _live(r.backend!);
       });
     } catch (e) {
       setState(() => _error = e);
     }
+  }
+
+  AppState _live(FirestoreBackend b) => AppState.live(b)..groups = _groupActions();
+
+  /// グループを切り替える・増やす。今の状態は閉じて、新しいグループの状態を作り直す。
+  GroupActions _groupActions() => GroupActions(
+    list: () => FirestoreBackend.myGroups(_uid!),
+    switchTo: (id) async => _replace(await FirestoreBackend.open(_uid!, id)),
+    create: ({required groupName, required myName, required plannedMinute}) async => _replace(
+      await FirestoreBackend.createGroup(
+        uid: _uid!,
+        groupName: groupName,
+        myName: myName,
+        plannedMinute: plannedMinute,
+      ),
+    ),
+    join: ({required code, required myName, required plannedMinute}) async {
+      final b = await FirestoreBackend.joinGroup(uid: _uid!, code: code, myName: myName, plannedMinute: plannedMinute);
+      if (b == null) return false;
+      _replace(b);
+      return true;
+    },
+  );
+
+  void _replace(FirestoreBackend b) {
+    final old = _state;
+    setState(() => _state = _live(b));
+    old?.dispose();
   }
 
   @override
@@ -99,7 +127,8 @@ class _LiveAppState extends State<LiveApp> {
   @override
   Widget build(BuildContext context) {
     final state = _state;
-    if (state != null) return GroupWakeupApp(state: state);
+    // グループを切り替えたら、画面ごと作り直す（前のグループの画面を残さない）
+    if (state != null) return GroupWakeupApp(key: ObjectKey(state), state: state);
     return MaterialApp(
       title: 'グループ目覚まし',
       debugShowCheckedModeBanner: false,
@@ -129,7 +158,7 @@ class _LiveAppState extends State<LiveApp> {
                   myName: myName,
                   plannedMinute: plannedMinute,
                 );
-                setState(() => _state = AppState.live(b));
+                setState(() => _state = _live(b));
               },
               onJoin: ({required code, required myName, required plannedMinute}) async {
                 final b = await FirestoreBackend.joinGroup(
@@ -139,7 +168,7 @@ class _LiveAppState extends State<LiveApp> {
                   plannedMinute: plannedMinute,
                 );
                 if (b == null) return false;
-                setState(() => _state = AppState.live(b));
+                setState(() => _state = _live(b));
                 return true;
               },
             ),

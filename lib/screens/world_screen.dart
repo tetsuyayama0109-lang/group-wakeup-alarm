@@ -61,6 +61,7 @@ class _WorldScreenState extends State<WorldScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      backgroundColor: AppColors.sheet,
       builder: (_) => AppScope(state: state, child: const _WorldVoiceSheet()),
     );
   }
