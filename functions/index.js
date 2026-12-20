@@ -45,6 +45,59 @@ exports.notifyVoice = onDocumentCreated(
   },
 );
 
+// チャットに書き込みがあった → ほかのメンバーに通知
+exports.notifyMessage = onDocumentCreated(
+  { document: 'groups/{groupId}/messages/{messageId}', region: REGION },
+  async (event) => {
+    const m = event.data && event.data.data();
+    if (!m || !m.from || (m.kind !== 'text' && m.kind !== 'voice')) return;
+    const db = getFirestore();
+    const { groupId } = event.params;
+    const [group, fromMember] = await Promise.all([
+      db.doc(`groups/${groupId}`).get(),
+      db.doc(`groups/${groupId}/members/${m.from}`).get(),
+    ]);
+    const name = fromMember.get('name') || 'メンバー';
+    const groupName = group.get('name') || 'グループ';
+    const body = m.kind === 'voice' ? '声のメッセージ' : String(m.text || '').slice(0, 100);
+    const others = (group.get('memberIds') || []).filter((uid) => uid !== m.from);
+    await Promise.all(others.map(async (uid) => {
+      const token = (await db.doc(`users/${uid}`).get()).get('fcmToken');
+      if (!token) return;
+      await sendSafely(db, uid, {
+        token,
+        notification: { title: `${name}（${groupName}）`, body },
+        data: { kind: 'message', groupId },
+        apns: { payload: { aps: { sound: 'default' } }, headers: { 'apns-priority': '10' } },
+      });
+    }));
+  },
+);
+
+// トランシーバーで話した → 同じグループのメンバーのiPhoneで、そのまま声を流す（Push to Talk 通知）
+exports.notifyTalk = onDocumentCreated(
+  { document: 'groups/{groupId}/talks/{talkId}', region: REGION, secrets: [APNS_KEY, APNS_KEY_ID, APNS_TEAM_ID] },
+  async (event) => {
+    const t = event.data && event.data.data();
+    if (!t || !t.from) return;
+    const db = getFirestore();
+    const { groupId, talkId } = event.params;
+    const [group, fromMember] = await Promise.all([
+      db.doc(`groups/${groupId}`).get(),
+      db.doc(`groups/${groupId}/members/${t.from}`).get(),
+    ]);
+    const name = fromMember.get('name') || 'メンバー';
+    const others = (group.get('memberIds') || []).filter((uid) => uid !== t.from);
+    await Promise.all(others.map(async (uid) => {
+      const user = await db.doc(`users/${uid}`).get();
+      const token = user.get('pttToken');
+      if (!token || user.get('pttGroupId') !== groupId) return;
+      const status = await sendApns(token, `${BUNDLE_ID}.voip-ptt`, 'pushtotalk', { activeSpeaker: name, groupId, talkId });
+      if (status === 410 || status === 400) await db.doc(`users/${uid}`).update({ pttToken: null });
+    }));
+  },
+);
+
 // 送れない通知用ID（アプリを消した端末など）は消しておく
 async function sendSafely(db, uid, message) {
   try {
@@ -75,13 +128,13 @@ exports.ringCall = onDocumentCreated(
     const voipToken = toUser.get('voipToken');
     if (!voipToken) return;
     const name = fromMember.get('name') || 'メンバー';
-    const status = await sendVoip(voipToken, { id: c.uuid, nameCaller: name, callId, groupId, from: c.from });
+    const status = await sendApns(voipToken, `${BUNDLE_ID}.voip`, 'voip', { id: c.uuid, nameCaller: name, callId, groupId, from: c.from });
     if (status === 410 || status === 400) await db.doc(`users/${c.to}`).update({ voipToken: null });
   },
 );
 
-// APNs に VoIP 通知を送る。返り値は HTTP の状態コード
-function sendVoip(token, payload) {
+// APNs に通知（VoIP・Push to Talk）を送る。返り値は HTTP の状態コード
+function sendApns(token, topic, pushType, payload) {
   const jwt = apnsJwt();
   return new Promise((resolve, reject) => {
     const client = http2.connect('https://api.push.apple.com');
@@ -90,8 +143,8 @@ function sendVoip(token, payload) {
       ':method': 'POST',
       ':path': `/3/device/${token}`,
       authorization: `bearer ${jwt}`,
-      'apns-topic': `${BUNDLE_ID}.voip`,
-      'apns-push-type': 'voip',
+      'apns-topic': topic,
+      'apns-push-type': pushType,
       'apns-priority': '10',
       'apns-expiration': '0',
     });

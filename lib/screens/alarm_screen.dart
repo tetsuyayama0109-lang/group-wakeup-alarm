@@ -19,12 +19,14 @@ class _AlarmScreenState extends State<AlarmScreen> {
   late final AppState _state = AppScope.of(context);
   bool _started = false;
   Timer? _loop;
+  String? _ringingId;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_started) {
       _started = true;
+      _state.addListener(_onState);
       _ring();
     }
   }
@@ -32,12 +34,22 @@ class _AlarmScreenState extends State<AlarmScreen> {
   /// 止めるまで、声（なければ電子音）をくり返し鳴らす。
   void _ring() {
     if (!mounted) return;
+    _ringingId = _state.alarmVoice.clip.id;
     final seconds = _state.ringOnce();
     _loop = Timer(Duration(seconds: seconds + 2), _ring);
   }
 
+  /// 鳴っている最中に新しい声が届いたら、今の音を止めて、すぐその声に切り替える。
+  void _onState() {
+    if (!mounted || _state.alarmVoice.clip.id == _ringingId) return;
+    _loop?.cancel();
+    _state.voice.stopPlayback();
+    _ring();
+  }
+
   @override
   void dispose() {
+    _state.removeListener(_onState);
     _loop?.cancel();
     _state.voice.stopPlayback();
     super.dispose();

@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../calls/call_layer.dart';
 import '../state/app_state.dart';
+import '../state/models.dart';
 import '../theme.dart';
+import '../widgets/common.dart';
 import 'chat_screen.dart';
 import 'group_screen.dart';
 import 'library_screen.dart';
@@ -33,7 +37,41 @@ class HomeShellState extends State<HomeShell> {
 
   static const chat = 1, records = 2, world = 3, library = 4;
 
-  void select(int i) => setState(() => _index = i);
+  void select(int i) {
+    setState(() => _index = i);
+    if (i == chat) _state?.markChatRead();
+  }
+
+  AppState? _state;
+  StreamSubscription<ChatMessage>? _incoming;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final s = AppScope.of(context);
+    if (identical(s, _state)) return;
+    _incoming?.cancel();
+    _state = s;
+    _incoming = s.incomingChat.listen(_onIncoming);
+  }
+
+  /// チャット以外の画面を見ているときに届いたら、上にお知らせを出す
+  void _onIncoming(ChatMessage m) {
+    if (!mounted) return;
+    if (_index == chat) {
+      _state?.markChatRead();
+      return;
+    }
+    final who = _state?.memberName(m.from) ?? 'メンバー';
+    final text = m.kind == ChatKind.voice ? '声のメッセージ' : m.text;
+    showToast(context, '$whoさん：$text');
+  }
+
+  @override
+  void dispose() {
+    _incoming?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -94,7 +132,16 @@ class HomeShellState extends State<HomeShell> {
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(tabs[i].$1, size: 20, color: i == _index ? AppColors.accent : AppColors.muted),
+                              Badge(
+                                isLabelVisible: i == chat && state.unreadChat > 0,
+                                label: Text('${state.unreadChat}'),
+                                backgroundColor: AppColors.late,
+                                child: Icon(
+                                  tabs[i].$1,
+                                  size: 20,
+                                  color: i == _index ? AppColors.accent : AppColors.muted,
+                                ),
+                              ),
                               const SizedBox(height: 2),
                               Text(
                                 tabs[i].$2,

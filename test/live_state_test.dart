@@ -56,6 +56,16 @@ class FakeBackend implements GroupBackend {
   @override
   Future<void> setGroupClip(String clipId) async => calls.add('group $clipId');
 
+  final talksCtrl = StreamController<List<Talk>>.broadcast();
+  @override
+  Stream<List<Talk>> talks() => talksCtrl.stream;
+  @override
+  Future<void> sendTalk(Uint8List audio, int seconds) async => calls.add('talk $seconds');
+  @override
+  Future<Talk?> talk(String id) async => null;
+  @override
+  Future<void> savePttToken(String token) async => calls.add('ptt $token');
+
   final groupWakeCtrl = StreamController<GroupWake?>.broadcast();
   @override
   Stream<GroupWake?> groupWake() => groupWakeCtrl.stream;
@@ -306,5 +316,59 @@ void main() {
     b.groupWakeCtrl.add(const GroupWake(minute: 360, byName: 'さき', version: 1000));
     await Future<void>.delayed(Duration.zero);
     expect(s.me.plannedMinute, 375);
+  });
+
+  test('トランシーバー：押して話すと全員に送り、開いている間に届いたほかの人の声はすぐ流れる', () async {
+    final voice = FakeVoiceIO();
+    final b = FakeBackend();
+    final s = AppState.live(b, now: now, voice: voice);
+    b.membersCtrl.add([const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 430)]);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(await s.startTalk(), isTrue);
+    expect(s.talking, isTrue);
+    expect(await s.endTalk(), isTrue);
+    await Future<void>.delayed(Duration.zero);
+    expect(b.calls, contains('talk 3'));
+
+    // 開いたときに残っていた声は鳴らさない
+    final old = wavFromPcm16(Uint8List(10));
+    b.talksCtrl.add([Talk(id: 't0', from: 'u2', seconds: 1, at: now, audio: old)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(voice.lastPlayed, isNot(same(old)));
+
+    // そのあと届いたほかの人の声はすぐ流れる。自分の声は流さない
+    final mine = wavFromPcm16(Uint8List(20));
+    final hers = wavFromPcm16(Uint8List(30));
+    b.talksCtrl.add([
+      Talk(id: 't0', from: 'u2', seconds: 1, at: now, audio: old),
+      Talk(id: 't1', from: 'u2', seconds: 1, at: now, audio: hers),
+      Talk(id: 't2', from: 'u1', seconds: 1, at: now, audio: mine),
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    expect(voice.lastPlayed, same(hers));
+    expect(s.talks.length, 3);
+  });
+
+  test('アラームが鳴っている最中に声が届いたら、鳴らす声がその声に変わる', () async {
+    final (b, s) = await setup();
+    expect(s.alarmVoice.clip.id, 'builtin:beep');
+    final wav = wavFromPcm16(Uint8List(100));
+    b.clipsCtrl.add([VoiceClip(id: 'r1', title: '起きて', seconds: 2, by: '', audio: wav, ownerId: 'u2', remote: true)]);
+    b.voicesCtrl.add([RemoteVoice(from: 'u2', clipId: 'r1', at: now)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.alarmVoice.clip.id, 'r1');
+    expect(s.alarmVoice.from?.name, 'さき');
+  });
+
+  test('「あと5分」の間に声が届いたら、待たずにすぐ鳴る', () async {
+    final (b, s) = await setup();
+    s.armAlarm();
+    s.snooze();
+    expect(s.snoozeUntil, isNotNull);
+    expect(s.alarmTarget!.isAfter(now), isTrue);
+    b.voicesCtrl.add([RemoteVoice(from: 'u2', clipId: 'r1', at: now)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.alarmTarget, now);
   });
 }

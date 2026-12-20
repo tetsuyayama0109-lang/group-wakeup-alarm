@@ -7,6 +7,7 @@
 		<string>remote-notification</string>
 		<string>voip</string>
 		<string>audio</string>
+		<string>push-to-talk</string>
 	</array>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>起きる時刻に、友だちの声でアラームを鳴らすために使います</string>

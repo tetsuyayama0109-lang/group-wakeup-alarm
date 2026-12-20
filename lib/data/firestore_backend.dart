@@ -375,6 +375,45 @@ class FirestoreBackend implements GroupBackend {
   Future<void> setGroupClip(String clipId) => _group.update({'groupClipId': clipId});
 
   @override
+  Stream<List<Talk>> talks() => _group
+      .collection('talks')
+      .where('createdAt', isGreaterThan: Timestamp.fromDate(DateTime.now().subtract(const Duration(hours: 1))))
+      .orderBy('createdAt')
+      .limitToLast(20)
+      .snapshots()
+      .map((snap) => [for (final d in snap.docs) ?_talkFrom(d.id, d.data())]);
+
+  static Talk? _talkFrom(String id, Map<String, dynamic>? d) {
+    final at = d?['createdAt'];
+    if (d == null || at is! Timestamp) return null;
+    return Talk(
+      id: id,
+      from: d['from'] as String,
+      seconds: (d['seconds'] as int?) ?? 0,
+      at: at.toDate(),
+      audio: (d['audio'] as Blob?)?.bytes,
+    );
+  }
+
+  @override
+  Future<void> sendTalk(Uint8List audio, int seconds) => _group.collection('talks').add({
+    'from': uid,
+    'seconds': seconds,
+    'audio': Blob(audio),
+    'createdAt': FieldValue.serverTimestamp(),
+  });
+
+  @override
+  Future<Talk?> talk(String id) async {
+    final d = await _group.collection('talks').doc(id).get();
+    return _talkFrom(d.id, d.data());
+  }
+
+  @override
+  Future<void> savePttToken(String token) =>
+      _db.collection('users').doc(uid).set({'pttToken': token, 'pttGroupId': groupId}, SetOptions(merge: true));
+
+  @override
   Stream<GroupWake?> groupWake() => _group.snapshots().map((d) {
     final data = d.data();
     final m = data?['groupWakeMinute'];
