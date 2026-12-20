@@ -2,6 +2,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../auth/google_auth.dart';
 import '../push/push.dart';
 import '../state/app_state.dart';
 import '../state/models.dart';
@@ -102,6 +103,7 @@ class GroupScreen extends StatelessWidget {
               ),
             ),
             const _NotifyCard(),
+            const _AccountCard(),
             if (state.voicesForMe.isNotEmpty) ...[const SizedBox(height: 12), const _ReceivedVoices()],
             const Padding(
               padding: EdgeInsets.fromLTRB(4, 14, 4, 8),
@@ -622,6 +624,55 @@ class _NotifyCardState extends State<_NotifyCard> {
               child: Text(text, style: const TextStyle(color: AppColors.text, fontSize: 13, height: 1.5)),
             ),
             if (button != null) ...[const SizedBox(width: 8), button],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Googleアカウントとつなぐ案内。つないだら出さない。
+class _AccountCard extends StatefulWidget {
+  const _AccountCard();
+
+  @override
+  State<_AccountCard> createState() => _AccountCardState();
+}
+
+class _AccountCardState extends State<_AccountCard> {
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    if (state.backend == null || GoogleAuth.linked) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: AppCard(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+        child: Row(
+          children: [
+            const Icon(Icons.account_circle_outlined, color: AppColors.accent),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Text(
+                'Googleとつなぐと、Safariでもホーム画面のWAKEでも、別のスマホでも同じグループで使えます',
+                style: TextStyle(color: AppColors.text, fontSize: 13, height: 1.5),
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      setState(() => _busy = true);
+                      final msg = await GoogleAuth.link();
+                      if (!context.mounted) return;
+                      setState(() => _busy = false);
+                      showToast(context, msg);
+                    },
+              child: const Text('つなぐ'),
+            ),
           ],
         ),
       ),
