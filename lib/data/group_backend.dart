@@ -63,6 +63,10 @@ abstract class GroupBackend {
   /// 録音を相手に送る（相手の「声N件」も増やす）。
   Future<void> sendVoice(String memberId, String clipId);
 
+  /// 24時間より前の、声を送った記録・トランシーバーの録音・自分が送った声の録音を消す。
+  /// 無料プランでは自動で消す仕組み（サーバーの定期実行）が使えないので、アプリを開いたときに消す。
+  Future<void> cleanupOld(Duration keep);
+
   Future<void> setGroupClip(String clipId);
 
   /// トランシーバーの声（最近のもの、古い順）。
