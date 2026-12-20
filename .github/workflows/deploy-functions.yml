@@ -1,0 +1,34 @@
+# 通知を送る仕組み（Cloud Functions）を本番に入れる。
+# GitHub の「Actions」→「通知の仕組みを公開」→「Run workflow」で実行する。functions/ を変えて main に入ったときも自動で動く。
+# iPhoneアプリ用の関数（Apple の鍵が要るもの）は、鍵を登録するまで公開しない。
+name: 通知の仕組みを公開
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['functions/**']
+
+concurrency:
+  group: deploy-functions
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 必要なものを入れる
+        run: cd functions && npm ci
+      - name: 公開する
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx --yes firebase-tools@14 deploy --project group-wakeup --non-interactive --force \
+            --only functions:notifyVoice,functions:notifyMessage,functions:notifyWebTalk,functions:notifyWebDirect,functions:notifyWebCall
+          rm -f "$RUNNER_TEMP/sa.json"
