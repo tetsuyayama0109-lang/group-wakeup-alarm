@@ -5,19 +5,20 @@ import '../theme.dart';
 
 /// iPhoneの時計アプリのように、時と分をくるくる回して選ぶシート。
 /// 決定すると、0時からの分（例: 7:30 → 450）を返す。
-Future<int?> showWakeTimePicker(BuildContext context, int initialMinute) {
+Future<int?> showWakeTimePicker(BuildContext context, int initialMinute, {String title = '起きる時刻'}) {
   return showModalBottomSheet<int>(
     context: context,
     backgroundColor: const Color(0xFF0F1E23),
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-    builder: (context) => _TimeWheelSheet(initialMinute: initialMinute),
+    builder: (context) => _TimeWheelSheet(initialMinute: initialMinute, title: title),
   );
 }
 
 class _TimeWheelSheet extends StatefulWidget {
-  const _TimeWheelSheet({required this.initialMinute});
+  const _TimeWheelSheet({required this.initialMinute, required this.title});
 
   final int initialMinute;
+  final String title;
 
   @override
   State<_TimeWheelSheet> createState() => _TimeWheelSheetState();
@@ -73,7 +74,7 @@ class _TimeWheelSheetState extends State<_TimeWheelSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('起きる時刻', style: TextStyle(color: AppColors.muted, fontSize: 14)),
+            Text(widget.title, style: const TextStyle(color: AppColors.muted, fontSize: 14)),
             const SizedBox(height: 8),
             SizedBox(
               height: 200,

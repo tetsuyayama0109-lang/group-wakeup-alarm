@@ -10,6 +10,7 @@ class RemoteMember {
     required this.plannedMinute,
     this.wokeAt,
     this.voicesReceived = 0,
+    this.groupWakeSeen = 0,
   });
 
   final String id;
@@ -17,6 +18,20 @@ class RemoteMember {
   final int plannedMinute;
   final DateTime? wokeAt;
   final int voicesReceived;
+
+  /// この人が最後に合わせた「みんなの起きる時刻」の版（設定された時刻のミリ秒）。
+  final int groupWakeSeen;
+}
+
+/// グループ共通の起きる時刻。
+class GroupWake {
+  const GroupWake({required this.minute, required this.byName, required this.version});
+
+  final int minute;
+  final String byName;
+
+  /// 設定された時刻（ミリ秒）。変わったら新しい設定。
+  final int version;
 }
 
 /// グループのデータの出し入れ。本番はFirestore、テストでは偽物を使う。
@@ -49,6 +64,15 @@ abstract class GroupBackend {
   Future<void> sendVoice(String memberId, String clipId);
 
   Future<void> setGroupClip(String clipId);
+
+  /// グループ共通の起きる時刻。未設定なら null。
+  Stream<GroupWake?> groupWake();
+
+  /// グループ共通の起きる時刻を決める。
+  Future<void> setGroupWake(int minute, String byName);
+
+  /// 自分の起きる時刻を、みんなの時刻（version の版）に合わせたことを記録する。
+  Future<void> applyGroupWake(int minute, int version);
 
   /// 自分の起きる時刻を変える。
   Future<void> setPlannedMinute(int minute);

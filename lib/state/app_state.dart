@@ -64,6 +64,13 @@ class AppState extends ChangeNotifier {
       }),
     );
     _subs.add(
+      server.groupWake().listen((w) {
+        groupWake = w;
+        _maybeApplyGroupWake();
+        notifyListeners();
+      }),
+    );
+    _subs.add(
       server.voicesToMe().listen((v) {
         _voicesToMe = v;
         notifyListeners();
@@ -168,7 +175,10 @@ class AppState extends ChangeNotifier {
           () {
             final woke = r.wokeAt != null && !r.wokeAt!.isBefore(today) ? r.wokeAt! : null;
             final wokeMinute = woke == null ? null : woke.hour * 60 + woke.minute;
-            if (r.id == myId) _remoteMyName = r.name;
+            if (r.id == myId) {
+              _remoteMyName = r.name;
+              _myGroupWakeSeen = r.groupWakeSeen;
+            }
             return Member(
               id: r.id,
               name: r.id == myId ? 'あなた' : r.name,
@@ -184,6 +194,36 @@ class AppState extends ChangeNotifier {
     // 自分を先頭に
     members.sort((a, b) => a.id == myId ? -1 : (b.id == myId ? 1 : 0));
     _mergeClips();
+    _maybeApplyGroupWake();
+  }
+
+  // ---- グループ共通の起きる時刻 ----
+
+  /// グループ共通の起きる時刻。未設定なら null。
+  GroupWake? groupWake;
+  int? _myGroupWakeSeen;
+  int _appliedLocally = 0;
+
+  /// だれかが「みんなの起きる時刻」を決めたら、自分のアラームもその時刻に合わせる。
+  /// 合わせたあとに自分で変えるのは自由。
+  void _maybeApplyGroupWake() {
+    final w = groupWake;
+    final seen = _myGroupWakeSeen;
+    if (w == null || seen == null || !hasMe) return;
+    if (w.version <= seen || w.version <= _appliedLocally) return;
+    _appliedLocally = w.version;
+    _setMyMinuteLocally(w.minute);
+    _send((b) => b.applyGroupWake(w.minute, w.version));
+  }
+
+  /// 「みんなの起きる時刻」を決める。自分のアラームもその時刻になる。
+  void setGroupWakeTime(int minute) {
+    groupWake = GroupWake(minute: minute, byName: _remoteMyName ?? 'あなた', version: groupWake?.version ?? 0);
+    _setMyMinuteLocally(minute);
+    _send((b) => b.setPlannedMinute(minute));
+    _send((b) => b.setGroupWake(minute, _remoteMyName ?? 'メンバー'));
+    _addMessage(ChatKind.system, '$_meLabelが、みんなの起きる時刻を${formatMinute(minute)}にしました');
+    notifyListeners();
   }
 
   void _onClips(List<VoiceClip> remote) {
@@ -447,14 +487,18 @@ class AppState extends ChangeNotifier {
   }
 
   void setAlarmTime(int minute) {
+    _setMyMinuteLocally(minute);
+    _send((b) => b.setPlannedMinute(minute));
+    notifyListeners();
+  }
+
+  void _setMyMinuteLocally(int minute) {
     final m = me;
     m.plannedMinute = minute;
     if (m.status != WakeStatus.awake) {
       m.status = nowMinute >= minute ? WakeStatus.sleeping : WakeStatus.beforeAlarm;
     }
     _snoozeAt = null;
-    _send((b) => b.setPlannedMinute(minute));
-    notifyListeners();
   }
 
   void setAlarmOn(bool on) {

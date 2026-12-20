@@ -347,6 +347,14 @@ class _AlarmCard extends StatelessWidget {
       if (context.mounted) showToast(context, 'アラームを${formatMinute(t)}にしました。みんなにも表示されます');
     }
 
+    final groupWake = state.groupWake;
+    Future<void> pickForGroup() async {
+      final t = await showWakeTimePicker(context, groupWake?.minute ?? minute, title: 'みんなの起きる時刻');
+      if (t == null) return;
+      state.setGroupWakeTime(t);
+      if (context.mounted) showToast(context, 'みんなのアラームを${formatMinute(t)}にしました');
+    }
+
     return AppCard(
       padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
       child: Column(
@@ -405,6 +413,42 @@ class _AlarmCard extends StatelessWidget {
               onPressed: pick,
               icon: const Icon(Icons.schedule, size: 18),
               label: const Text('時刻を設定'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Material(
+            color: AppColors.neutralBg,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              onTap: pickForGroup,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.groups_outlined, size: 20, color: AppColors.accent),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            groupWake == null ? 'みんなの起きる時刻を決める' : 'みんなの起きる時刻  ${formatMinute(groupWake.minute)}',
+                            style: const TextStyle(color: AppColors.text, fontWeight: FontWeight.w600),
+                          ),
+                          Text(
+                            groupWake == null
+                                ? '決めると、メンバー全員のアラームがその時刻になります'
+                                : '${groupWake.byName.isEmpty ? 'メンバー' : groupWake.byName}さんが決めました・タップで変更',
+                            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right, color: AppColors.muted),
+                  ],
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 8),

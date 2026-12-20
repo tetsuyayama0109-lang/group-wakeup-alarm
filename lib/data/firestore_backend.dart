@@ -164,6 +164,7 @@ class FirestoreBackend implements GroupBackend {
               plannedMinute: d['plannedMinute'] as int,
               wokeAt: (d.data()['wokeAt'] as Timestamp?)?.toDate(),
               voicesReceived: (d.data()['voicesReceived'] as int?) ?? 0,
+              groupWakeSeen: (d.data()['groupWakeSeen'] as int?) ?? 0,
             ),
         ],
       );
@@ -372,6 +373,23 @@ class FirestoreBackend implements GroupBackend {
 
   @override
   Future<void> setGroupClip(String clipId) => _group.update({'groupClipId': clipId});
+
+  @override
+  Stream<GroupWake?> groupWake() => _group.snapshots().map((d) {
+    final data = d.data();
+    final m = data?['groupWakeMinute'];
+    final at = data?['groupWakeAt'];
+    if (m is! int || at is! Timestamp) return null;
+    return GroupWake(minute: m, byName: (data?['groupWakeBy'] as String?) ?? '', version: at.millisecondsSinceEpoch);
+  });
+
+  @override
+  Future<void> setGroupWake(int minute, String byName) =>
+      _group.update({'groupWakeMinute': minute, 'groupWakeBy': byName, 'groupWakeAt': FieldValue.serverTimestamp()});
+
+  @override
+  Future<void> applyGroupWake(int minute, int version) =>
+      _group.collection('members').doc(uid).update({'plannedMinute': minute, 'groupWakeSeen': version});
 
   @override
   Future<void> setPlannedMinute(int minute) => _group.collection('members').doc(uid).update({'plannedMinute': minute});

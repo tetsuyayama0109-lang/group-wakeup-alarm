@@ -119,6 +119,10 @@ test('声はグループの録音をメンバーに送れる。目覚まし音�
   await assertFails(updateDoc(doc(db('alice'), 'groups', 'g1'), { groupClipId: 'nope' }));
   await assertSucceeds(setDoc(doc(db('bob'), 'groups/g1/clips/c2'), clip('bob')));
   await assertFails(updateDoc(doc(db('eve'), 'groups', 'g1'), { groupClipId: 'c2' }));
+  // みんなの起きる時刻
+  await assertSucceeds(updateDoc(doc(db('alice'), 'groups', 'g1'), { groupWakeMinute: 390, groupWakeBy: 'アリス', groupWakeAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db('alice'), 'groups', 'g1'), { groupWakeMinute: 2000, groupWakeBy: 'アリス', groupWakeAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db('eve'), 'groups', 'g1'), { groupWakeMinute: 390, groupWakeBy: 'イブ', groupWakeAt: serverTimestamp() }));
 });
 
 test('起きた記録は自分の分を1日1件だけ残せて、あとから変えられない', async () => {

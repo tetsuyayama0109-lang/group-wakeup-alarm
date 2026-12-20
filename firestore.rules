@@ -91,13 +91,23 @@ service cloud.firestore {
         && (request.resource.data.groupClipId in ['builtin:beep', 'builtin:chime', 'builtin:bell', 'builtin:sunrise']
           || exists(/databases/$(database)/documents/groups/$(groupId)/clips/$(request.resource.data.groupClipId)));
 
+      // メンバーは「みんなの起きる時刻」を決められる
+      allow update: if isMember(groupId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['groupWakeMinute', 'groupWakeBy', 'groupWakeAt'])
+        && request.resource.data.groupWakeMinute is int
+        && request.resource.data.groupWakeMinute >= 0
+        && request.resource.data.groupWakeMinute < 1440
+        && request.resource.data.groupWakeBy is string
+        && request.resource.data.groupWakeBy.size() <= 20
+        && request.resource.data.groupWakeAt == request.time;
+
       allow delete: if false;
 
       match /members/{uid} {
         allow read: if isMember(groupId);
         // 自分の情報は自分で作る・変える
         allow create, update: if isMemberAfter(groupId) && request.auth.uid == uid
-          && request.resource.data.keys().hasOnly(['name', 'plannedMinute', 'wokeAt', 'voicesReceived'])
+          && request.resource.data.keys().hasOnly(['name', 'plannedMinute', 'wokeAt', 'voicesReceived', 'groupWakeSeen'])
           && request.resource.data.name is string
           && request.resource.data.name.size() <= 20
           && request.resource.data.plannedMinute is int;

@@ -12,7 +12,7 @@ Future<void> showGroupSwitcher(BuildContext context) async {
   if (actions == null) return;
   await showModalBottomSheet<void>(
     context: context,
-    backgroundColor: AppColors.card,
+    backgroundColor: AppColors.sheet,
     showDragHandle: true,
     builder: (sheet) => FutureBuilder(
       future: actions.list(),

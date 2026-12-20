@@ -54,6 +54,14 @@ class FakeBackend implements GroupBackend {
   Future<void> sendVoice(String memberId, String clipId) async => calls.add('send $memberId $clipId');
   @override
   Future<void> setGroupClip(String clipId) async => calls.add('group $clipId');
+
+  final groupWakeCtrl = StreamController<GroupWake?>.broadcast();
+  @override
+  Stream<GroupWake?> groupWake() => groupWakeCtrl.stream;
+  @override
+  Future<void> setGroupWake(int minute, String byName) async => calls.add('groupWake $minute');
+  @override
+  Future<void> applyGroupWake(int minute, int version) async => calls.add('apply $minute $version');
   @override
   Future<void> setPlannedMinute(int minute) async => calls.add('plan $minute');
 
@@ -228,5 +236,29 @@ void main() {
     expect(s.alarmVoice.clip.title, 'チャイム');
     expect(s.alarmVoice.clip.audio, isNotNull);
     expect(s.builtinClips.length, 4);
+  });
+
+  test('みんなの起きる時刻を決めると、全員のアラームがその時刻になる', () async {
+    final (b, s) = await setup();
+    s.setGroupWakeTime(390);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.me.plannedMinute, 390);
+    expect(b.calls, contains('groupWake 390'));
+    expect(b.calls, contains('plan 390'));
+
+    // ほかのメンバーが 6:00 に決めた → 自分のアラームも合わせて、合わせたことを記録
+    b.calls.clear();
+    b.groupWakeCtrl.add(const GroupWake(minute: 360, byName: 'さき', version: 1000));
+    await Future<void>.delayed(Duration.zero);
+    expect(s.me.plannedMinute, 360);
+    expect(s.groupWake?.byName, 'さき');
+    expect(b.calls, ['apply 360 1000']);
+
+    // 合わせたあとに自分で変えるのは自由。同じ版では戻されない
+    s.setAlarmTime(375);
+    b.membersCtrl.add([const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 375, groupWakeSeen: 1000)]);
+    b.groupWakeCtrl.add(const GroupWake(minute: 360, byName: 'さき', version: 1000));
+    await Future<void>.delayed(Duration.zero);
+    expect(s.me.plannedMinute, 375);
   });
 }
