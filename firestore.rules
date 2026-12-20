@@ -199,6 +199,21 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time;
         allow update, delete: if false;
       }
+
+      // トランシーバーの声：メンバーだけが話せて、メンバーだけが聞ける。30秒まで
+      match /talks/{talkId} {
+        allow read: if isMember(groupId);
+        allow create: if isMember(groupId)
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.keys().hasOnly(['from', 'seconds', 'audio', 'createdAt'])
+          && request.resource.data.seconds is int
+          && request.resource.data.seconds >= 1
+          && request.resource.data.seconds <= 30
+          && request.resource.data.audio is bytes
+          && request.resource.data.audio.size() < 900000
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
     }
   }
 }

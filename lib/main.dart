@@ -1,3 +1,5 @@
+import 'audio/walkie.dart';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -97,9 +99,12 @@ class _LiveAppState extends State<LiveApp> {
 
   CallKitBridge? _callKit;
 
+  /// iPhoneのトランシーバー。アプリ全体で1つ。
+  final _walkie = Walkie();
+
   /// 本番の状態を作る。本物の通話と、iPhoneの着信画面、グループの切り替えもここでつなぐ。
   AppState _live(FirestoreBackend b) {
-    final state = AppState.live(b)..groups = _groupActions();
+    final state = AppState.live(b, walkie: _walkie)..groups = _groupActions();
     final calls = CallService(FirebaseFirestore.instance, b.uid, b.groupId);
     state.calls = calls;
     _callKit = CallKitBridge(calls, (uid) => state.members.where((m) => m.id == uid).firstOrNull?.name ?? 'メンバー')

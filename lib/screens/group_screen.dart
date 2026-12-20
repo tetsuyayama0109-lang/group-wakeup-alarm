@@ -141,6 +141,8 @@ class GroupScreen extends StatelessWidget {
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            const _WalkieCard(),
             if (state.voicesForMe.isNotEmpty) ...[const SizedBox(height: 12), const _ReceivedVoices()],
             const Padding(
               padding: EdgeInsets.fromLTRB(4, 16, 4, 8),
@@ -510,6 +512,102 @@ class _ReceivedVoices extends StatelessWidget {
                 },
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// トランシーバー：押しているあいだ話して、離すとグループ全員に届く。
+/// iPhoneアプリでは、ロック中の相手のiPhoneからもそのまま流れる。
+class _WalkieCard extends StatelessWidget {
+  const _WalkieCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final last = state.talks.lastOrNull;
+    final talking = state.talking;
+
+    Future<void> down() async {
+      if (!await state.startTalk() && context.mounted) {
+        showToast(context, 'マイクが使えません。マイクの許可を確かめてください');
+      }
+    }
+
+    Future<void> up() async {
+      final sent = await state.endTalk();
+      if (context.mounted) showToast(context, sent ? 'みんなに届けました' : '短すぎたので送りませんでした（1秒以上話してください）');
+    }
+
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'トランシーバー',
+                  style: TextStyle(color: AppColors.accent, fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  talking ? '話しています…離すとみんなに届きます' : 'ボタンを押しているあいだ話せます。みんなのスマホからそのまま流れます',
+                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                ),
+                if (last != null) ...[
+                  const SizedBox(height: 6),
+                  InkWell(
+                    onTap: () {
+                      final a = last.audio;
+                      if (a != null) state.voice.play(a);
+                    },
+                    child: Row(
+                      children: [
+                        const Icon(Icons.play_circle_fill, color: AppColors.accent, size: 22),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            '${state.talkerName(last)} · ${last.at.hour}:${last.at.minute.toString().padLeft(2, '0')} · ${last.seconds}秒',
+                            style: const TextStyle(color: AppColors.text, fontSize: 13),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Semantics(
+            button: true,
+            label: '押しているあいだ話す',
+            child: Listener(
+              onPointerDown: (_) => down(),
+              onPointerUp: (_) => up(),
+              onPointerCancel: (_) => up(),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: talking ? AppColors.late : AppColors.accent,
+                  boxShadow: [
+                    BoxShadow(
+                      color: (talking ? AppColors.late : AppColors.accent).withValues(alpha: 0.45),
+                      blurRadius: talking ? 24 : 12,
+                    ),
+                  ],
+                ),
+                child: Icon(talking ? Icons.mic : Icons.mic_none, size: 34, color: AppColors.onAccent),
+              ),
+            ),
+          ),
         ],
       ),
     );

@@ -188,3 +188,16 @@ test('グループの音には、録音か標準の音だけを選べる', async
   await assertFails(updateDoc(doc(db('alice'), 'groups/g1'), { groupClipId: 'builtin:unknown' }));
   await assertFails(updateDoc(doc(db('alice'), 'groups/g1'), { groupClipId: 'nothing' }));
 });
+
+test('トランシーバー：メンバーだけが話せて聞ける', async () => {
+  await createGroup('alice');
+  await join('bob');
+  const talk = (from, seconds = 2) => ({ from, seconds, audio: Bytes.fromUint8Array(new Uint8Array(100)), createdAt: serverTimestamp() });
+  await assertSucceeds(setDoc(doc(db('alice'), 'groups/g1/talks/t1'), talk('alice')));
+  await assertSucceeds(getDoc(doc(db('bob'), 'groups/g1/talks/t1')));
+  await assertFails(getDoc(doc(db('eve'), 'groups/g1/talks/t1')));
+  await assertFails(setDoc(doc(db('alice'), 'groups/g1/talks/t2'), talk('bob')));
+  await assertFails(setDoc(doc(db('eve'), 'groups/g1/talks/t3'), talk('eve')));
+  await assertFails(setDoc(doc(db('alice'), 'groups/g1/talks/t4'), talk('alice', 31)));
+  await assertFails(updateDoc(doc(db('alice'), 'groups/g1/talks/t1'), { seconds: 3 }));
+});

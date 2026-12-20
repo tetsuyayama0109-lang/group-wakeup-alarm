@@ -1,5 +1,8 @@
+import AVFoundation
+import CryptoKit
 import Flutter
 import PushKit
+import PushToTalk
 import UIKit
 import flutter_callkit_incoming
 
@@ -22,6 +25,8 @@ import SwiftUI
     registry.delegate = self
     registry.desiredPushTypes = [.voIP]
     voipRegistry = registry
+    // トランシーバー：起動したらすぐ用意する（ロック中に声が届いたときも、ここから始まる）
+    if #available(iOS 16.0, *) { PttBridge.shared.setUp() }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -65,6 +70,135 @@ import SwiftUI
     channel.setMethodCallHandler { call, result in
       WakeAlarmBridge.handle(call, result: result)
     }
+    let ptt = FlutterMethodChannel(name: "group_wakeup/ptt", binaryMessenger: registrar.messenger())
+    if #available(iOS 16.0, *) {
+      PttBridge.shared.channel = ptt
+      ptt.setMethodCallHandler { call, result in PttBridge.shared.handle(call, result: result) }
+    } else {
+      ptt.setMethodCallHandler { _, result in result(nil) }
+    }
+  }
+}
+
+/// トランシーバー（Push to Talk、iOS 16 以降）。
+/// グループのチャンネルに入っておくと、メンバーが話した声の通知が届いたとき、
+/// 何も押さなくても、ロック中でもそのまま声が流れる。
+@available(iOS 16.0, *)
+final class PttBridge: NSObject, PTChannelManagerDelegate, PTChannelRestorationDelegate {
+  static let shared = PttBridge()
+
+  var channel: FlutterMethodChannel?
+  private var manager: PTChannelManager?
+  private var activeUUID: UUID?
+  /// Flutter の準備ができる前に届いた声
+  private var pending: [[String: String]] = []
+  private var audioActive = false
+
+  func setUp() {
+    Task { @MainActor in
+      self.manager = try? await PTChannelManager.channelManager(delegate: self, restorationDelegate: self)
+      self.activeUUID = self.manager?.activeChannelUUID
+    }
+  }
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let args = call.arguments as? [String: Any] ?? [:]
+    switch call.method {
+    case "join":
+      join(groupId: args["groupId"] as? String ?? "", name: args["name"] as? String ?? "グループ")
+      result(nil)
+    case "pending":
+      if audioActive { flush() }
+      result(nil)
+    case "finished":
+      if let m = manager, let id = activeUUID {
+        m.setActiveRemoteParticipant(nil, channelUUID: id) { _ in }
+      }
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  /// グループID から、いつも同じチャンネルIDを作る
+  static func uuid(for groupId: String) -> UUID {
+    var b = Array(Insecure.MD5.hash(data: Foundation.Data(groupId.utf8)))
+    b[6] = (b[6] & 0x0f) | 0x30
+    b[8] = (b[8] & 0x3f) | 0x80
+    return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
+  }
+
+  private func join(groupId: String, name: String) {
+    guard !groupId.isEmpty else { return }
+    Task { @MainActor in
+      if self.manager == nil {
+        self.manager = try? await PTChannelManager.channelManager(delegate: self, restorationDelegate: self)
+      }
+      guard let m = self.manager else { return }
+      let id = PttBridge.uuid(for: groupId)
+      if let current = m.activeChannelUUID {
+        if current == id { self.activeUUID = id; return }
+        m.leaveChannel(channelUUID: current)
+      }
+      self.activeUUID = id
+      m.requestJoinChannel(channelUUID: id, descriptor: PTChannelDescriptor(name: name, image: nil))
+    }
+  }
+
+  private func flush() {
+    guard let ch = channel else { return }
+    let items = pending
+    pending.removeAll()
+    for item in items { ch.invokeMethod("talk", arguments: item) }
+  }
+
+  // MARK: PTChannelManagerDelegate
+
+  func channelManager(_ channelManager: PTChannelManager, didJoinChannel channelUUID: UUID, reason: PTChannelJoinReason) {
+    activeUUID = channelUUID
+  }
+
+  func channelManager(_ channelManager: PTChannelManager, didLeaveChannel channelUUID: UUID, reason: PTChannelLeaveReason) {
+    if activeUUID == channelUUID { activeUUID = nil }
+  }
+
+  /// iPhoneのトランシーバー画面の「話す」ボタンは使わない（アプリの中のボタンで話す）
+  func channelManager(_ channelManager: PTChannelManager, channelUUID: UUID, didBeginTransmittingFrom source: PTChannelTransmitRequestSource) {
+    channelManager.stopTransmitting(channelUUID: channelUUID)
+  }
+
+  func channelManager(_ channelManager: PTChannelManager, channelUUID: UUID, didEndTransmittingFrom source: PTChannelTransmitRequestSource) {}
+
+  func channelManager(_ channelManager: PTChannelManager, receivedEphemeralPushToken pushToken: Foundation.Data) {
+    let token = pushToken.map { String(format: "%02x", $0) }.joined()
+    DispatchQueue.main.async { self.channel?.invokeMethod("token", arguments: ["token": token]) }
+  }
+
+  /// サーバーから「〇〇さんが話した」という通知が来た → 話している人を出し、声を流す準備をする
+  func incomingPushResult(channelManager: PTChannelManager, channelUUID: UUID, pushPayload: [String: Any]) -> PTPushResult {
+    let name = pushPayload["activeSpeaker"] as? String ?? "メンバー"
+    if let g = pushPayload["groupId"] as? String, let t = pushPayload["talkId"] as? String {
+      DispatchQueue.main.async { self.pending.append(["groupId": g, "talkId": t]) }
+    }
+    return .activeRemoteParticipant(PTParticipant(name: name, image: nil))
+  }
+
+  /// iOS が声を流せる状態にした → アプリに声を流してもらう
+  func channelManager(_ channelManager: PTChannelManager, didActivate audioSession: AVAudioSession) {
+    DispatchQueue.main.async {
+      self.audioActive = true
+      self.flush()
+    }
+  }
+
+  func channelManager(_ channelManager: PTChannelManager, didDeactivate audioSession: AVAudioSession) {
+    DispatchQueue.main.async { self.audioActive = false }
+  }
+
+  // MARK: PTChannelRestorationDelegate
+
+  func channelDescriptor(restoredChannelUUID channelUUID: UUID) -> PTChannelDescriptor {
+    PTChannelDescriptor(name: "グループ目覚まし", image: nil)
   }
 }
 

@@ -75,6 +75,8 @@ void main() {
     await tester.scrollUntilVisible(find.text('声を送る').first, 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('声を送る'), findsWidgets);
 
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('声を送る').first);
     await tester.pumpAndSettle();
     expect(find.text('さきさんへ目覚ましボイス'), findsOneWidget);

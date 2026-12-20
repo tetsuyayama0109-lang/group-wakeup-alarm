@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../audio/builtin_sounds.dart';
 import '../audio/native_alarm.dart';
+import '../audio/walkie.dart';
 import '../calls/call_service.dart';
 import '../audio/voice_io.dart';
 import '../data/group_backend.dart';
@@ -20,15 +21,17 @@ class AppState extends ChangeNotifier {
     : _fixedNow = now ?? DateTime(2026, 12, 20, 7, 12),
       backend = null,
       nativeAlarm = null,
+      walkie = null,
       myId = 'me',
       voice = voice ?? DeviceVoiceIO() {
     _seed();
   }
 
-  AppState.live(GroupBackend server, {DateTime? now, VoiceIO? voice, NativeAlarm? nativeAlarm})
+  AppState.live(GroupBackend server, {DateTime? now, VoiceIO? voice, NativeAlarm? nativeAlarm, Walkie? walkie})
     : _fixedNow = now,
       backend = server,
       nativeAlarm = nativeAlarm ?? const NativeAlarm(),
+      walkie = walkie,
       myId = server.uid,
       groupName = server.groupName,
       voice = voice ?? DeviceVoiceIO() {
@@ -67,6 +70,13 @@ class AppState extends ChangeNotifier {
         }
       }),
     );
+    _subs.add(server.talks().listen(_onTalks));
+    final w = walkie;
+    if (w != null && w.supported) {
+      _subs.add(w.tokens.listen((t) => _send((b) => b.savePttToken(t))));
+      _subs.add(w.talks.listen(_onNativeTalk));
+      w.join(server.groupId, server.groupName).then((_) => w.flushPending());
+    }
     _subs.add(
       server.groupWake().listen((w) {
         groupWake = w;
@@ -76,6 +86,11 @@ class AppState extends ChangeNotifier {
     );
     _subs.add(
       server.voicesToMe().listen((v) {
+        // 「あと5分」で待っている間に新しい声が届いたら、待たずにすぐその声で鳴らす
+        final before = {for (final x in _voicesToMe) '${x.from}|${x.clipId}'};
+        final arrived = v.any((x) => !before.contains('${x.from}|${x.clipId}'));
+        final snoozing = _snoozeAt;
+        if (arrived && snoozing != null && this.now.isBefore(snoozing)) _snoozeAt = this.now;
         _voicesToMe = v;
         notifyListeners();
       }),
@@ -198,6 +213,7 @@ class AppState extends ChangeNotifier {
     }
     _ticker?.cancel();
     _worldSub?.cancel();
+    _incoming.close();
     super.dispose();
   }
 
@@ -233,6 +249,75 @@ class AppState extends ChangeNotifier {
     members.sort((a, b) => a.id == myId ? -1 : (b.id == myId ? 1 : 0));
     _mergeClips();
     _maybeApplyGroupWake();
+  }
+
+  // ---- トランシーバー ----
+
+  /// iPhoneのトランシーバー（ロック中でも声が流れる）。iPhone以外では null か、何もしない。
+  final Walkie? walkie;
+
+  /// 最近のトランシーバーの声（古い順）。
+  List<Talk> talks = const [];
+  final Set<String> _heardTalks = {};
+  bool _talksLoaded = false;
+
+  /// 今、押して話している。
+  bool talking = false;
+
+  void _onTalks(List<Talk> t) {
+    talks = t;
+    // アプリを開いたときに残っていた声は鳴らさない。開いている間に届いた、ほかの人の声だけ流す。
+    // iPhoneアプリでは端末（トランシーバー）が鳴らすので、ここでは鳴らさない。
+    final native = walkie?.supported ?? false;
+    for (final x in t) {
+      if (_heardTalks.add(x.id) && _talksLoaded && !native && x.from != myId && !_blocked.contains(x.from)) {
+        final a = x.audio;
+        if (a != null) voice.play(a);
+      }
+    }
+    _talksLoaded = true;
+    notifyListeners();
+  }
+
+  /// iPhoneでロック中などに届いた声を読み込んで流す。
+  Future<void> _onNativeTalk(({String groupId, String talkId}) t) async {
+    final b = backend;
+    try {
+      if (b == null || t.groupId != b.groupId) return;
+      final talk = await b.talk(t.talkId);
+      final a = talk?.audio;
+      if (a != null && !_blocked.contains(talk!.from)) {
+        await voice.play(a);
+        await Future<void>.delayed(Duration(seconds: talk.seconds));
+      }
+    } finally {
+      await walkie?.finished();
+    }
+  }
+
+  String talkerName(Talk t) =>
+      t.from == myId ? 'あなた' : '${members.where((m) => m.id == t.from).firstOrNull?.name ?? 'メンバー'}さん';
+
+  /// 押して話し始める。マイクが使えなければ false。
+  Future<bool> startTalk() async {
+    voice.unlock();
+    final ok = await voice.start();
+    talking = ok;
+    notifyListeners();
+    return ok;
+  }
+
+  /// 話し終えた。1秒以上あればグループ全員に送る。送れたら true。
+  Future<bool> endTalk() async {
+    if (!talking) return false;
+    talking = false;
+    notifyListeners();
+    final wav = await voice.stop();
+    if (wav == null) return false;
+    final sec = wavSeconds(wav);
+    if (sec < 1) return false;
+    _send((b) => b.sendTalk(wav, sec));
+    return true;
   }
 
   // ---- グループ共通の起きる時刻 ----
@@ -292,11 +377,42 @@ class AppState extends ChangeNotifier {
   }
 
   void _onMessages(List<ChatMessage> remote) {
+    // 開いている間に届いた、ほかの人のチャットを数えてお知らせする（最初の読み込みは数えない）
+    if (_chatLoaded) {
+      var added = remote.length - chat.length;
+      if (added <= 0 && remote.isNotEmpty && chat.isNotEmpty && !identical(remote.last, chat.last)) {
+        final a = remote.last, b = chat.last;
+        if (a.text != b.text || a.from != b.from || a.minute != b.minute) added = 1;
+      }
+      for (final m in remote.skip(remote.length - added.clamp(0, remote.length))) {
+        if (m.kind == ChatKind.system || m.from == null || m.from == myId || _blocked.contains(m.from)) continue;
+        unreadChat++;
+        _incoming.add(m);
+      }
+    }
+    _chatLoaded = true;
     chat
       ..clear()
       ..addAll(remote);
     notifyListeners();
   }
+
+  bool _chatLoaded = false;
+
+  /// まだ見ていない、ほかの人からのチャットの数。
+  int unreadChat = 0;
+  final _incoming = StreamController<ChatMessage>.broadcast();
+
+  /// 開いている間に届いた、ほかの人からのチャット。
+  Stream<ChatMessage> get incomingChat => _incoming.stream;
+
+  void markChatRead() {
+    if (unreadChat == 0) return;
+    unreadChat = 0;
+    notifyListeners();
+  }
+
+  String memberName(String? id) => id == myId ? 'あなた' : (members.where((m) => m.id == id).firstOrNull?.name ?? 'メンバー');
 
   void _send(Future<Object?> Function(GroupBackend b) call) {
     final b = backend;

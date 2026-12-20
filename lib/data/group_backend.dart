@@ -65,6 +65,18 @@ abstract class GroupBackend {
 
   Future<void> setGroupClip(String clipId);
 
+  /// トランシーバーの声（最近のもの、古い順）。
+  Stream<List<Talk>> talks();
+
+  /// トランシーバーで話した声を、グループ全員に送る。
+  Future<void> sendTalk(Uint8List audio, int seconds);
+
+  /// トランシーバーの声を1件読む（iPhoneのロック中に届いたときに使う）。
+  Future<Talk?> talk(String id);
+
+  /// iPhoneのトランシーバー通知の宛先を保存する。
+  Future<void> savePttToken(String token);
+
   /// グループ共通の起きる時刻。未設定なら null。
   Stream<GroupWake?> groupWake();
 
@@ -122,6 +134,17 @@ String dayKey(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 /// 自分あてに届いた声。
+/// トランシーバーで話した声（グループ全員に届く）。
+class Talk {
+  const Talk({required this.id, required this.from, required this.seconds, required this.at, this.audio});
+
+  final String id;
+  final String from;
+  final int seconds;
+  final DateTime at;
+  final Uint8List? audio;
+}
+
 class RemoteVoice {
   const RemoteVoice({required this.from, required this.clipId, required this.at});
 
