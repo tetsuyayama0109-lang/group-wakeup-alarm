@@ -1,0 +1,42 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// 端末の本物のアラーム（iPhoneはAlarmKit）。画面を消していても鳴る。
+/// iPhone以外（Web・テストなど）では何もしない。
+class NativeAlarm {
+  const NativeAlarm();
+
+  static const _channel = MethodChannel('group_wakeup/alarm');
+
+  bool get supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// 毎日 minute（0:00からの分）に鳴るように入れ直す。wav があればその声で鳴る。
+  /// 許可がない・古いiOSなどで入れられなかったら false。
+  Future<bool> schedule({required int minute, required String title, Uint8List? wav}) async {
+    if (!supported) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('schedule', {
+        'hour': minute ~/ 60,
+        'minute': minute % 60,
+        'title': title,
+        'wav': wav,
+      });
+      return ok ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<void> cancel() async {
+    if (!supported) return;
+    try {
+      await _channel.invokeMethod<void>('cancel');
+    } on PlatformException {
+      // 何もしない
+    } on MissingPluginException {
+      // 何もしない
+    }
+  }
+}

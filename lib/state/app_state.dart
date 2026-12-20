@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 
 import '../audio/builtin_sounds.dart';
+import '../audio/native_alarm.dart';
+import '../calls/call_service.dart';
 import '../audio/voice_io.dart';
 import '../data/group_backend.dart';
 import 'models.dart';
@@ -17,14 +19,16 @@ class AppState extends ChangeNotifier {
   AppState({DateTime? now, VoiceIO? voice})
     : _fixedNow = now ?? DateTime(2026, 12, 20, 7, 12),
       backend = null,
+      nativeAlarm = null,
       myId = 'me',
       voice = voice ?? DeviceVoiceIO() {
     _seed();
   }
 
-  AppState.live(GroupBackend server, {DateTime? now, VoiceIO? voice})
+  AppState.live(GroupBackend server, {DateTime? now, VoiceIO? voice, NativeAlarm? nativeAlarm})
     : _fixedNow = now,
       backend = server,
+      nativeAlarm = nativeAlarm ?? const NativeAlarm(),
       myId = server.uid,
       groupName = server.groupName,
       voice = voice ?? DeviceVoiceIO() {
@@ -80,6 +84,40 @@ class AppState extends ChangeNotifier {
 
   /// 録音と再生。
   final VoiceIO voice;
+
+  /// 本物の音声通話。本番だけ（デモでは null）。
+  CallService? calls;
+
+  /// 端末の本物のアラーム（iPhoneのAlarmKit）。デモでは使わない。
+  final NativeAlarm? nativeAlarm;
+  String? _nativeAlarmKey;
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    _syncNativeAlarm();
+  }
+
+  /// 起きる時刻・オンオフ・鳴らす声が変わったら、端末のアラームを入れ直す。
+  /// 画面を消していても、アプリを閉じていても、この時刻に端末が鳴らす。
+  void _syncNativeAlarm() {
+    final n = nativeAlarm;
+    if (n == null || !n.supported || !hasMe) return;
+    final v = alarmVoice;
+    final key = alarmOn ? '${me.plannedMinute}|${v.clip.id}|${v.clip.audio?.length ?? 0}|${v.from?.name}' : 'off';
+    if (key == _nativeAlarmKey) return;
+    _nativeAlarmKey = key;
+    if (!alarmOn) {
+      n.cancel();
+      return;
+    }
+    final from = v.from;
+    n.schedule(
+      minute: me.plannedMinute,
+      title: from != null ? '${from.name}さんの声で起きる時間です' : '起きる時間です',
+      wav: v.clip.audio,
+    );
+  }
 
   /// 複数のグループの切り替え・追加。本番だけ（デモでは null）。
   GroupActions? groups;

@@ -1,10 +1,14 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'calls/call_service.dart';
+import 'calls/callkit.dart';
 import 'data/firestore_backend.dart';
 import 'firebase_options.dart';
+import 'push/push.dart';
 import 'screens/home_shell.dart';
 import 'screens/onboarding_screen.dart';
 import 'state/app_state.dart';
@@ -85,12 +89,23 @@ class _LiveAppState extends State<LiveApp> {
         _error = null;
         if (r.backend != null) _state = _live(r.backend!);
       });
+      Push.register(r.uid);
     } catch (e) {
       setState(() => _error = e);
     }
   }
 
-  AppState _live(FirestoreBackend b) => AppState.live(b)..groups = _groupActions();
+  CallKitBridge? _callKit;
+
+  /// 本番の状態を作る。本物の通話と、iPhoneの着信画面、グループの切り替えもここでつなぐ。
+  AppState _live(FirestoreBackend b) {
+    final state = AppState.live(b)..groups = _groupActions();
+    final calls = CallService(FirebaseFirestore.instance, b.uid, b.groupId);
+    state.calls = calls;
+    _callKit = CallKitBridge(calls, (uid) => state.members.where((m) => m.id == uid).firstOrNull?.name ?? 'メンバー')
+      ..start();
+    return state;
+  }
 
   /// グループを切り替える・増やす。今の状態は閉じて、新しいグループの状態を作り直す。
   GroupActions _groupActions() => GroupActions(
@@ -114,12 +129,17 @@ class _LiveAppState extends State<LiveApp> {
 
   void _replace(FirestoreBackend b) {
     final old = _state;
+    final oldCallKit = _callKit;
     setState(() => _state = _live(b));
+    oldCallKit?.dispose();
+    old?.calls?.dispose();
     old?.dispose();
   }
 
   @override
   void dispose() {
+    _callKit?.dispose();
+    _state?.calls?.dispose();
     _state?.dispose();
     super.dispose();
   }

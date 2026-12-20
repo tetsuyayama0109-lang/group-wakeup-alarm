@@ -165,6 +165,23 @@ test('ブロックとルールへの同意は、自分のユーザー情報に�
   await assertFails(setDoc(doc(db('bob'), 'users/alice'), { blocked: ['bob'] }, { merge: true }));
 });
 
+test('電話：メンバーにだけかけられ、かけた人と受けた人だけが状態を変えられる', async () => {
+  await createGroup('alice');
+  await join('bob');
+  await createGroup('carol', 'g2', 'XYZ789');
+  const call = (from, to) => ({ from, to, status: 'ringing', uuid: 'u', offer: { type: 'offer', sdp: 'x' }, createdAt: serverTimestamp() });
+  await assertSucceeds(setDoc(doc(db('alice'), 'groups/g1/calls/c1'), call('alice', 'bob')));
+  await assertFails(setDoc(doc(db('alice'), 'groups/g1/calls/c2'), call('bob', 'alice')));
+  await assertFails(setDoc(doc(db('alice'), 'groups/g1/calls/c3'), call('alice', 'carol')));
+  await assertFails(setDoc(doc(db('carol'), 'groups/g1/calls/c4'), call('carol', 'alice')));
+  await assertFails(getDoc(doc(db('carol'), 'groups/g1/calls/c1')));
+  await assertSucceeds(updateDoc(doc(db('bob'), 'groups/g1/calls/c1'), { status: 'answered', answer: { type: 'answer', sdp: 'y' } }));
+  await assertFails(updateDoc(doc(db('bob'), 'groups/g1/calls/c1'), { to: 'alice' }));
+  await assertSucceeds(addDoc(collection(db('bob'), 'groups/g1/calls/c1/calleeCandidates'), { candidate: 'c', from: 'bob' }));
+  await assertFails(addDoc(collection(db('bob'), 'groups/g1/calls/c1/other'), { candidate: 'c', from: 'bob' }));
+  await assertSucceeds(updateDoc(doc(db('alice'), 'groups/g1/calls/c1'), { status: 'ended' }));
+});
+
 test('グループの音には、録音か標準の音だけを選べる', async () => {
   await createGroup('alice');
   await assertSucceeds(updateDoc(doc(db('alice'), 'groups/g1'), { groupClipId: 'builtin:chime' }));

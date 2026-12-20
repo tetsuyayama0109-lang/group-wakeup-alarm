@@ -5,11 +5,15 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import 'call_screen.dart';
 
-/// 電話で起こされる側。出る前からかけた人の声が聞こえる。
+/// 電話で起こされる側（アプリを開いているとき）。出ると話せて、「起きた」になる。
+/// iPhoneアプリでは、かわりにiPhoneの標準の着信画面が出る。
 class IncomingCallScreen extends StatelessWidget {
-  const IncomingCallScreen({super.key, required this.callerId});
+  const IncomingCallScreen({super.key, required this.callerId, this.callId});
 
   final String callerId;
+
+  /// 本物の呼び出しのID。デモでは null。
+  final String? callId;
 
   static const _muted = AppColors.alarmMuted;
 
@@ -30,19 +34,10 @@ class IncomingCallScreen extends StatelessWidget {
               Text(caller.name, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900)),
               const Text('着信中', style: TextStyle(color: _muted, fontSize: 15)),
               const SizedBox(height: 20),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(20)),
-                child: Column(
-                  children: [
-                    Text('${caller.name}の声が聞こえています', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 10),
-                    const Waveform(color: AppColors.accent),
-                    const SizedBox(height: 10),
-                    const Text('出なくても声はスピーカーから流れます', style: TextStyle(color: _muted, fontSize: 12)),
-                  ],
-                ),
+              const Text(
+                '出ると話せます。出ると「起きた」になります',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: _muted, fontSize: 13),
               ),
               const Spacer(),
               Row(
@@ -53,7 +48,9 @@ class IncomingCallScreen extends StatelessWidget {
                     icon: Icons.call_end,
                     label: '拒否',
                     onTap: () {
-                      showToast(context, '着信を拒否しました。グループに通知されます');
+                      final id = callId;
+                      if (id != null) state.calls?.decline(id);
+                      showToast(context, '着信を拒否しました');
                       Navigator.of(context).pop();
                     },
                   ),
@@ -61,10 +58,20 @@ class IncomingCallScreen extends StatelessWidget {
                     color: AppColors.accent,
                     icon: Icons.call,
                     label: '応答',
-                    onTap: () {
+                    onTap: () async {
                       state.wakeUp();
-                      showToast(context, '${caller.name}さんと通話しました。「起きた」になりました');
-                      Navigator.of(context).pop();
+                      final id = callId;
+                      final calls = state.calls;
+                      if (id == null || calls == null) {
+                        showToast(context, '${caller.name}さんと通話しました。「起きた」になりました');
+                        Navigator.of(context).pop();
+                        return;
+                      }
+                      final nav = Navigator.of(context);
+                      nav.pushReplacement(
+                        MaterialPageRoute<void>(builder: (_) => CallScreen(memberId: callerId, startCall: false)),
+                      );
+                      await calls.answer(id);
                     },
                   ),
                 ],
