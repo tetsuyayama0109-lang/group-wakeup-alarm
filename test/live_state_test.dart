@@ -127,7 +127,7 @@ void main() {
     final (_, s) = await setup();
     expect(s.clips, isEmpty);
     expect(s.worldPosts, isEmpty);
-    expect(s.groupClip.audio, isNull);
+    expect(s.groupClip.id, 'builtin:beep', reason: '録音がないあいだは標準の電子音');
     final yesterday = now.subtract(const Duration(days: 1));
     expect(s.wakeOrder(yesterday), isEmpty);
     expect(s.meLateOn(yesterday), isNull);
@@ -215,5 +215,18 @@ void main() {
       ),
       ['world 7 てつや おはよう！', 'report p1 x', 'block y', 'wdel p3'],
     );
+  });
+
+  test('標準のアラーム音をグループの音にでき、ほかの人あての録音は勝手に鳴らない', () async {
+    final (b, s) = await setup();
+    final wav = wavFromPcm16(Uint8List(100));
+    b.clipsCtrl.add([VoiceClip(id: 'r1', title: 'みおさんへ', seconds: 2, by: '', audio: wav, ownerId: 'u2', remote: true)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.alarmVoice.clip.id, 'builtin:beep');
+    s.setGroupClip('builtin:chime');
+    expect(b.calls, contains('group builtin:chime'));
+    expect(s.alarmVoice.clip.title, 'チャイム');
+    expect(s.alarmVoice.clip.audio, isNotNull);
+    expect(s.builtinClips.length, 4);
   });
 }

@@ -43,12 +43,66 @@ class _LibraryScreenState extends State<LibraryScreen> {
             '録りためた声を、グループの目覚まし音にしたり、特定の人に送ったりできます。個人あての声がない朝は、グループの音が鳴ります。',
             style: TextStyle(color: AppColors.muted, fontSize: 13, height: 1.6),
           ),
+          const SizedBox(height: 16),
+          const Text(
+            '標準の音',
+            style: TextStyle(color: AppColors.muted, fontSize: 13, fontWeight: FontWeight.w700),
+          ),
+          for (final c in state.builtinClips) ...[
+            const SizedBox(height: 8),
+            AppCard(
+              borderColor: c.id == state.groupClip.id ? AppColors.accent : null,
+              child: Row(
+                children: [
+                  IconButton.filledTonal(
+                    tooltip: '${c.title}を再生',
+                    onPressed: () {
+                      if (_playing == c.id) {
+                        state.voice.stopPlayback();
+                        setState(() => _playing = null);
+                      } else if (state.playClip(c)) {
+                        setState(() => _playing = c.id);
+                      }
+                    },
+                    icon: Icon(_playing == c.id ? Icons.pause : Icons.play_arrow, color: AppColors.accent),
+                    style: IconButton.styleFrom(backgroundColor: AppColors.avatar, minimumSize: const Size(44, 44)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(c.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                  if (c.id == state.groupClip.id)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(999)),
+                      child: const Text(
+                        'グループの音',
+                        style: TextStyle(color: AppColors.onAccent, fontSize: 11, fontWeight: FontWeight.w700),
+                      ),
+                    )
+                  else
+                    OutlinedButton(
+                      onPressed: () {
+                        state.setGroupClip(c.id);
+                        showToast(context, '「${c.title}」をグループの目覚まし音にしました');
+                      },
+                      child: const Text('グループの音に'),
+                    ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 20),
+          const Text(
+            '録音',
+            style: TextStyle(color: AppColors.muted, fontSize: 13, fontWeight: FontWeight.w700),
+          ),
           if (state.clips.isEmpty) ...[
-            const SizedBox(height: 40),
+            const SizedBox(height: 20),
             const Icon(Icons.library_music_outlined, size: 48, color: AppColors.muted),
             const SizedBox(height: 12),
             const Text(
-              'まだ録音がありません。\n右下の「新しく録音」から、最初の声を録ってみましょう。\n録音がないあいだは、アラームで電子音が鳴ります。',
+              'まだ録音がありません。\n右下の「新しく録音」から、最初の声を録ってみましょう。\n声が届いていない朝は、上で選んだ標準の音が鳴ります。',
               textAlign: TextAlign.center,
               style: TextStyle(color: AppColors.muted, fontSize: 14, height: 1.7),
             ),

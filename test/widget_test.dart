@@ -124,6 +124,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(state.clips.last.title, 'テスト録音');
+    await tester.scrollUntilVisible(find.text('テスト録音'), 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('テスト録音'), findsOneWidget);
   });
 

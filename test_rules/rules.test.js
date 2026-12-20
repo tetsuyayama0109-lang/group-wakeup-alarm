@@ -160,3 +160,10 @@ test('ブロックとルールへの同意は、自分のユーザー情報に�
   await assertSucceeds(setDoc(doc(db('bob'), 'users/bob'), { blocked: ['alice'], worldRulesAgreedAt: serverTimestamp() }, { merge: true }));
   await assertFails(setDoc(doc(db('bob'), 'users/alice'), { blocked: ['bob'] }, { merge: true }));
 });
+
+test('グループの音には、録音か標準の音だけを選べる', async () => {
+  await createGroup('alice');
+  await assertSucceeds(updateDoc(doc(db('alice'), 'groups/g1'), { groupClipId: 'builtin:chime' }));
+  await assertFails(updateDoc(doc(db('alice'), 'groups/g1'), { groupClipId: 'builtin:unknown' }));
+  await assertFails(updateDoc(doc(db('alice'), 'groups/g1'), { groupClipId: 'nothing' }));
+});

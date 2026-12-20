@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
+import '../audio/builtin_sounds.dart';
 import '../audio/voice_io.dart';
 import '../data/group_backend.dart';
 import 'models.dart';
@@ -120,17 +121,27 @@ class AppState extends ChangeNotifier {
   List<Member> get others => members.where((m) => m.id != myId).toList();
 
   /// グループの目覚まし音。録音がまだ1件もなければ電子音（音声データなし）。
-  VoiceClip get groupClip => clips.firstWhere(
-    (c) => c.id == groupClipId,
-    orElse: () => clips.isNotEmpty ? clips.first : VoiceClip(id: '', title: '電子音', seconds: 3, by: ''),
-  );
+  /// グループの目覚まし音。選ばれていなければ標準の「電子音」。
+  /// （以前は録音の1件目を使っていたが、ほかの人あての声が鳴ってしまうので使わない）
+  VoiceClip get groupClip =>
+      clips.where((c) => c.id == groupClipId).firstOrNull ?? builtinClip(groupClipId) ?? builtinClip(defaultSoundId)!;
+
+  /// 標準のアラーム音を、録音と同じ形で扱う。
+  VoiceClip? builtinClip(String id) {
+    final b = builtinSound(id);
+    if (b == null) return null;
+    return _builtinClips[id] ??= VoiceClip(id: b.id, title: b.title, seconds: b.seconds, by: 'アプリ', audio: b.wav());
+  }
+
+  final _builtinClips = <String, VoiceClip>{};
+  List<VoiceClip> get builtinClips => [for (final b in builtinSounds) builtinClip(b.id)!];
 
   /// せかいの朝クラブが見本（デモ）か。
   bool get worldIsSample => backend == null;
   int get awakeCount => members.where((m) => m.status == WakeStatus.awake).length;
 
   Member member(String id) => members.firstWhere((m) => m.id == id);
-  VoiceClip clip(String id) => clips.firstWhere((c) => c.id == id);
+  VoiceClip clip(String id) => clips.where((c) => c.id == id).firstOrNull ?? builtinClip(id)!;
 
   @override
   void dispose() {
@@ -321,7 +332,7 @@ class AppState extends ChangeNotifier {
   void setGroupClip(String clipId) {
     final c = clip(clipId);
     groupClipId = c.id;
-    if (c.remote) _send((b) => b.setGroupClip(c.id));
+    if (c.remote || BuiltinSound.isBuiltin(c.id)) _send((b) => b.setGroupClip(c.id));
     notifyListeners();
   }
 
@@ -337,8 +348,9 @@ class AppState extends ChangeNotifier {
   int ringOnce() {
     final c = alarmVoice.clip;
     if (playClip(c)) return c.seconds;
-    voice.play(alarmBeepWav());
-    return 3;
+    final beep = builtinClip(defaultSoundId)!;
+    voice.play(beep.audio!);
+    return beep.seconds;
   }
 
   /// 今日自分あてに届いた声（新しい順）。録音がまだ読み込めていないものは除く。

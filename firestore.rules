@@ -88,7 +88,8 @@ service cloud.firestore {
       // メンバーはグループの目覚まし音を選べる（グループの録音の中から）
       allow update: if isMember(groupId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['groupClipId'])
-        && exists(/databases/$(database)/documents/groups/$(groupId)/clips/$(request.resource.data.groupClipId));
+        && (request.resource.data.groupClipId in ['builtin:beep', 'builtin:chime', 'builtin:bell', 'builtin:sunrise']
+          || exists(/databases/$(database)/documents/groups/$(groupId)/clips/$(request.resource.data.groupClipId)));
 
       allow delete: if false;
 
