@@ -409,13 +409,16 @@ class FirestoreBackend implements GroupBackend {
   Stream<List<Talk>> directTalks() {
     // 「自分あて」と「自分から」の2つを読み、合わせて返す（並べ替え用の索引がいらない形）
     final c = _group.collection('direct');
-    var toMe = <Talk>[];
-    var fromMe = <Talk>[];
+    List<Talk>? toMe;
+    List<Talk>? fromMe;
     late final StreamController<List<Talk>> out;
     final subs = <StreamSubscription<QuerySnapshot<Map<String, dynamic>>>>[];
     void emit() {
+      // 両方が一度届くまでは出さない（開いた直後に古い声を「新しく届いた」と間違えないため）
+      final a = toMe, b = fromMe;
+      if (a == null || b == null) return;
       final since = DateTime.now().subtract(const Duration(hours: 1));
-      final all = [...toMe, ...fromMe].where((t) => t.at.isAfter(since)).toList()..sort((a, b) => a.at.compareTo(b.at));
+      final all = [...a, ...b].where((t) => t.at.isAfter(since)).toList()..sort((a, b) => a.at.compareTo(b.at));
       out.add(all);
     }
 
@@ -423,11 +426,12 @@ class FirestoreBackend implements GroupBackend {
       onListen: () {
         subs.add(
           c.where('to', isEqualTo: uid).snapshots().listen((s) {
-            toMe = [for (final d in s.docs) ?_talkFrom(d.id, d.data())];
+            final list = [for (final d in s.docs) ?_talkFrom(d.id, d.data())];
+            toMe = list;
             emit();
             // 1時間より前に届いた声は、受け取った人が消しておく
             final old = DateTime.now().subtract(const Duration(hours: 1));
-            for (final t in toMe) {
+            for (final t in list) {
               if (t.at.isBefore(old)) c.doc(t.id).delete().ignore();
             }
           }, onError: out.addError),
