@@ -344,7 +344,7 @@ class _AlarmCard extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: pick,
                   icon: const Icon(Icons.schedule, size: 18),
-                  label: const Text('時刻を設定'),
+                  label: const FittedBox(fit: BoxFit.scaleDown, child: Text('時刻を設定', maxLines: 1)),
                 ),
               ),
               // iPhoneアプリでは端末が鳴らすので、おやすみモードはいらない
@@ -354,7 +354,7 @@ class _AlarmCard extends StatelessWidget {
                   child: FilledButton.icon(
                     onPressed: state.alarmOn ? onSleep : null,
                     icon: const Icon(Icons.bedtime_outlined, size: 18),
-                    label: const Text('おやすみモード'),
+                    label: const FittedBox(fit: BoxFit.scaleDown, child: Text('おやすみモード', maxLines: 1)),
                   ),
                 ),
               ],
