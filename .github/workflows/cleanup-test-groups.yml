@@ -1,0 +1,28 @@
+# 動作確認のために作ったテスト用グループを、本番から片づける。
+# GitHub の「Actions」→「テスト用グループを片づける」→「Run workflow」で、招待コードを入れて実行する。
+name: テスト用グループを片づける
+
+on:
+  workflow_dispatch:
+    inputs:
+      codes:
+        description: 消すテスト用グループの招待コード（カンマ区切り）
+        required: true
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 片づける
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          CODES: ${{ inputs.codes }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          npm install --no-save --no-package-lock firebase-admin@13 >/dev/null
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" node scripts/cleanup-test-groups.mjs "$CODES"
+          rm -f "$RUNNER_TEMP/sa.json"
