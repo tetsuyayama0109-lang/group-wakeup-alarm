@@ -3,7 +3,7 @@
 // 公開には Firebase の従量課金プラン（Blaze）と、Apple の通知用の鍵（APNs）の登録が必要。
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
 const { initializeApp } = require('firebase-admin/app');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
 const { defineSecret } = require('firebase-functions/params');
 const crypto = require('node:crypto');
@@ -30,9 +30,10 @@ exports.notifyVoice = onDocumentCreated(
       db.doc(`users/${v.to}`).get(),
       db.doc(`groups/${groupId}/members/${v.from}`).get(),
     ]);
+    const name = fromMember.get('name') || 'メンバー';
+    await webPush(db, [v.to], { title: `${name}さんから声が届きました`, body: 'アプリを開くと聞けます', tag: `voice-${groupId}` });
     const token = toUser.get('fcmToken');
     if (!token) return;
-    const name = fromMember.get('name') || 'メンバー';
     await sendSafely(db, v.to, {
       token,
       notification: { title: `${name}さんから声が届きました`, body: 'アラームの時刻に、この声で起こします' },
@@ -61,6 +62,7 @@ exports.notifyMessage = onDocumentCreated(
     const groupName = group.get('name') || 'グループ';
     const body = m.kind === 'voice' ? '声のメッセージ' : String(m.text || '').slice(0, 100);
     const others = (group.get('memberIds') || []).filter((uid) => uid !== m.from);
+    await webPush(db, others, { title: `${name}（${groupName}）`, body, tag: `chat-${groupId}` });
     await Promise.all(others.map(async (uid) => {
       const token = (await db.doc(`users/${uid}`).get()).get('fcmToken');
       if (!token) return;
@@ -122,6 +124,80 @@ exports.notifyDirectTalk = onDocumentCreated(
     if (status === 410 || status === 400) await db.doc(`users/${t.to}`).update({ pttToken: null });
   },
 );
+
+// ---- Web版（ホーム画面に追加したiPhoneを含む）への通知 ----
+// Apple の鍵がなくても動くよう、iPhoneアプリ用の関数とは分けてある。
+
+// トランシーバーで話した（録音で届いた）→ ほかのメンバーに通知
+exports.notifyWebTalk = onDocumentCreated(
+  { document: 'groups/{groupId}/talks/{talkId}', region: REGION },
+  async (event) => {
+    const t = event.data && event.data.data();
+    if (!t || !t.from) return;
+    const db = getFirestore();
+    const { groupId } = event.params;
+    const [group, fromMember] = await Promise.all([
+      db.doc(`groups/${groupId}`).get(),
+      db.doc(`groups/${groupId}/members/${t.from}`).get(),
+    ]);
+    const name = fromMember.get('name') || 'メンバー';
+    const others = (group.get('memberIds') || []).filter((uid) => uid !== t.from);
+    await webPush(db, others, { title: `${name}さんがトランシーバーで話しました`, body: 'アプリを開くと聞けます', tag: `talk-${groupId}` });
+  },
+);
+
+// 個人あてのトランシーバー → その人だけに通知
+exports.notifyWebDirect = onDocumentCreated(
+  { document: 'groups/{groupId}/direct/{talkId}', region: REGION },
+  async (event) => {
+    const t = event.data && event.data.data();
+    if (!t || !t.from || !t.to) return;
+    const db = getFirestore();
+    const { groupId } = event.params;
+    const fromMember = await db.doc(`groups/${groupId}/members/${t.from}`).get();
+    const name = fromMember.get('name') || 'メンバー';
+    await webPush(db, [t.to], { title: `${name}さんから、あなたにだけ声が届きました`, body: 'アプリを開くと聞けます', tag: `direct-${groupId}` });
+  },
+);
+
+// 電話がかかった → 受ける人に通知（Web版は通知を押すとアプリが開く）
+exports.notifyWebCall = onDocumentCreated(
+  { document: 'groups/{groupId}/calls/{callId}', region: REGION },
+  async (event) => {
+    const c = event.data && event.data.data();
+    if (!c || c.status !== 'ringing' || !c.to) return;
+    const db = getFirestore();
+    const { groupId } = event.params;
+    const fromMember = await db.doc(`groups/${groupId}/members/${c.from}`).get();
+    const name = fromMember.get('name') || 'メンバー';
+    await webPush(db, [c.to], { title: `${name}さんから電話です`, body: '通知を押してアプリを開くと出られます', tag: `call-${groupId}` });
+  },
+);
+
+// users/{uid}.webTokens（Web版の通知の届け先）に通知を送る。届かなくなった届け先は消す
+async function webPush(db, uids, { title, body, tag }) {
+  await Promise.all(uids.map(async (uid) => {
+    const user = await db.doc(`users/${uid}`).get();
+    const tokens = (user.get('webTokens') || []).filter((t) => typeof t === 'string');
+    if (tokens.length === 0) return;
+    const res = await getMessaging().sendEachForMulticast({
+      tokens,
+      webpush: {
+        notification: { title, body, tag, icon: '/icons/Icon-192.png', renotify: true },
+        fcmOptions: { link: '/' },
+        headers: { Urgency: 'high' },
+      },
+    });
+    const dead = [];
+    res.responses.forEach((r, i) => {
+      const code = r.error && r.error.code;
+      if (code === 'messaging/registration-token-not-registered' || code === 'messaging/invalid-registration-token') {
+        dead.push(tokens[i]);
+      }
+    });
+    if (dead.length) await db.doc(`users/${uid}`).update({ webTokens: FieldValue.arrayRemove(...dead) });
+  }));
+}
 
 // 送れない通知用ID（アプリを消した端末など）は消しておく
 async function sendSafely(db, uid, message) {

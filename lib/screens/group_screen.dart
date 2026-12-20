@@ -2,6 +2,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../push/push.dart';
 import '../state/app_state.dart';
 import '../state/models.dart';
 import '../theme.dart';
@@ -100,6 +101,7 @@ class GroupScreen extends StatelessWidget {
                 size: 160,
               ),
             ),
+            const _NotifyCard(),
             if (state.voicesForMe.isNotEmpty) ...[const SizedBox(height: 12), const _ReceivedVoices()],
             const Padding(
               padding: EdgeInsets.fromLTRB(4, 14, 4, 8),
@@ -572,4 +574,60 @@ Future<void> _showInvite(BuildContext context, String groupName, String code) {
       ),
     ),
   );
+}
+
+/// Web版：通知をオンにする案内。オンになっているときや、使えない環境では出さない。
+class _NotifyCard extends StatefulWidget {
+  const _NotifyCard();
+
+  @override
+  State<_NotifyCard> createState() => _NotifyCardState();
+}
+
+class _NotifyCardState extends State<_NotifyCard> {
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final uid = state.backend?.uid;
+    if (uid == null) return const SizedBox.shrink();
+    final String text;
+    Widget? button;
+    if (Push.webCanAsk) {
+      text = 'アプリを閉じていても、声やチャット、トランシーバーが届いたらお知らせします';
+      button = FilledButton(
+        onPressed: _busy
+            ? null
+            : () async {
+                setState(() => _busy = true);
+                final ok = await Push.enableWeb(uid);
+                if (!context.mounted) return;
+                setState(() => _busy = false);
+                showToast(context, ok ? '通知をオンにしました' : '通知が許可されませんでした。設定から許可できます');
+              },
+        child: const Text('通知をオンにする'),
+      );
+    } else if (Push.webNeedsInstall) {
+      text = '通知を受け取るには、Safariの共有ボタンから「ホーム画面に追加」を選び、ホーム画面のWAKEから開いてください';
+    } else {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: AppCard(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+        child: Row(
+          children: [
+            const Icon(Icons.notifications_active_outlined, color: AppColors.accent),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(text, style: const TextStyle(color: AppColors.text, fontSize: 13, height: 1.5)),
+            ),
+            if (button != null) ...[const SizedBox(width: 8), button],
+          ],
+        ),
+      ),
+    );
+  }
 }

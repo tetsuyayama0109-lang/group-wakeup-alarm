@@ -93,6 +93,7 @@ class _LiveAppState extends State<LiveApp> {
         if (r.backend != null) _state = _live(r.backend!);
       });
       Push.register(r.uid);
+      Push.refreshWeb(r.uid);
     } catch (e) {
       setState(() => _error = e);
     }
