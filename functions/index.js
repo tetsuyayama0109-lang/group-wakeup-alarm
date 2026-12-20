@@ -195,10 +195,11 @@ async function webPush(db, uids, { title, body, tag }) {
     const dead = [];
     res.responses.forEach((r, i) => {
       const code = r.error && r.error.code;
-      if (code === 'messaging/registration-token-not-registered' || code === 'messaging/invalid-registration-token') {
+      if (code === 'messaging/registration-token-not-registered' || code === 'messaging/invalid-registration-token' || code === 'messaging/invalid-argument') {
         dead.push(tokens[i]);
       }
     });
+    console.log(`webPush ${tag}: sent ${res.successCount}/${tokens.length}, removed ${dead.length}`);
     if (dead.length) await db.doc(`users/${uid}`).update({ webTokens: FieldValue.arrayRemove(...dead) });
   }));
 }
