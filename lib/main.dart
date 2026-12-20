@@ -1,5 +1,7 @@
 import 'audio/walkie.dart';
 
+import 'auth/google_auth.dart';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -81,6 +83,22 @@ class _LiveAppState extends State<LiveApp> {
   @override
   void initState() {
     super.initState();
+    GoogleAuth.accountChanged.addListener(_onAccountChanged);
+    _restore();
+  }
+
+  /// 別のGoogleアカウントに入った：今の画面を閉じて、そのアカウントのグループから始め直す。
+  void _onAccountChanged() {
+    final old = _state;
+    final oldCallKit = _callKit;
+    setState(() {
+      _state = null;
+      _uid = null;
+    });
+    oldCallKit?.dispose();
+    old?.calls?.dispose();
+    old?.live?.dispose();
+    old?.dispose();
     _restore();
   }
 
@@ -147,6 +165,7 @@ class _LiveAppState extends State<LiveApp> {
 
   @override
   void dispose() {
+    GoogleAuth.accountChanged.removeListener(_onAccountChanged);
     _callKit?.dispose();
     _state?.calls?.dispose();
     _state?.live?.dispose();
@@ -181,6 +200,7 @@ class _LiveAppState extends State<LiveApp> {
           : _uid == null
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : OnboardingScreen(
+              onGoogle: GoogleAuth.signIn,
               onCreate: ({required groupName, required myName, required plannedMinute}) async {
                 final b = await FirestoreBackend.createGroup(
                   uid: _uid!,

@@ -8,7 +8,10 @@ import '../widgets/common.dart';
 
 /// はじめての人：名前と起きる時刻を決めて、グループを作るか招待コードで入る。
 class OnboardingScreen extends StatefulWidget {
-  const OnboardingScreen({super.key, required this.onCreate, required this.onJoin});
+  const OnboardingScreen({super.key, required this.onCreate, required this.onJoin, this.onGoogle});
+
+  /// Googleでログインする（前に使っていた人）。うまくいかなければ、画面に出す一言を返す。
+  final Future<String?> Function()? onGoogle;
 
   /// グループを作る。失敗したら例外を投げる。
   final Future<void> Function({required String groupName, required String myName, required int plannedMinute}) onCreate;
@@ -79,6 +82,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
   }
 
+  Future<void> _google() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final msg = await widget.onGoogle!();
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _error = msg;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -89,6 +106,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             const Text('WAKE', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
             const SizedBox(height: 6),
             const Text('仲間と起こし合う目覚ましです。', style: TextStyle(color: AppColors.muted)),
+            if (widget.onGoogle != null) ...[
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(44, 48)),
+                onPressed: _busy ? null : _google,
+                icon: const Icon(Icons.login),
+                label: const Text('前に使っていた人：Googleでログイン'),
+              ),
+            ],
             const SizedBox(height: 28),
             TextField(
               controller: _name,
