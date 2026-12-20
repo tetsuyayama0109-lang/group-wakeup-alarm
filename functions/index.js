@@ -10,12 +10,13 @@ const crypto = require('node:crypto');
 const http2 = require('node:http2');
 
 // Apple の通知用の鍵（APNs の .p8）。Apple Developer 登録後に `firebase functions:secrets:set` で入れる
-const APNS_KEY = defineSecret('APNS_KEY');
-const APNS_KEY_ID = defineSecret('APNS_KEY_ID');
-const APNS_TEAM_ID = defineSecret('APNS_TEAM_ID');
-// Apple の鍵が入るまでは、鍵が必要な関数（iPhoneアプリ用）は公開しない。
+// Apple の鍵が入るまでは、鍵が必要な関数（iPhoneアプリ用）は公開せず、鍵の宣言もしない
+// （宣言があるだけで、公開ツールが鍵の保管場所を確認しに行って止まるため）。
 // Apple Developer 登録後、公開の仕組みで APPLE_READY=1 を付けると公開される。
 const APPLE_READY = process.env.APPLE_READY === '1';
+const APNS_KEY = APPLE_READY ? defineSecret('APNS_KEY') : null;
+const APNS_KEY_ID = APPLE_READY ? defineSecret('APNS_KEY_ID') : null;
+const APNS_TEAM_ID = APPLE_READY ? defineSecret('APNS_TEAM_ID') : null;
 const BUNDLE_ID = 'com.groupwakeup.groupWakeup';
 
 initializeApp();
