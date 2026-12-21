@@ -147,7 +147,7 @@ class _GroupListScreenState extends State<GroupListScreen> {
               const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: widget.onJoin,
-                icon: const Icon(Icons.vpn_key_outlined),
+                icon: const Icon(Icons.person_add_alt_1),
                 label: const Text('招待コードで入る'),
               ),
             ],

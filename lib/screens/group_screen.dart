@@ -513,7 +513,7 @@ class _ListenCard extends StatelessWidget {
         children: [
           const Text('このグループの声の受け取り', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
-          row(Icons.record_voice_over_outlined, '届いた声のメッセージを流す', state.playVoices, (v) {
+          row(Icons.chat_bubble_outline, '届いた声のメッセージを流す', state.playVoices, (v) {
             state.setPlayVoices(v);
             showToast(context, v ? '届いた声を、すぐ流します' : '届いた声は流さず、お知らせだけ出します');
           }),
