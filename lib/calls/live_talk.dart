@@ -168,7 +168,7 @@ class LiveTalk {
     pc.onConnectionState = (st) {
       if (st == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         speaking.value = from;
-        _heardAt[from] = DateTime.now();
+        _markHeard(d.id, from);
       } else if (st == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
           st == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
           st == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
@@ -192,11 +192,19 @@ class LiveTalk {
     );
   }
 
+  /// 実際に聞こえていたときだけ「リアルタイムで聞いた」と覚える。
+  /// つながっても、音を鳴らせない状態（まだタップしていないiPhoneなど）なら聞こえていないので、
+  /// あとから届く録音をちゃんと流す（以前は「つながった」だけで録音を流さず、声が消えていた）。
+  void _markHeard(String id, String from) {
+    if (kIsWeb && !remoteAudible(_webAudio[id])) return;
+    _heardAt[from] = DateTime.now();
+  }
+
   void _endIncoming(String id, String from) {
     final s = _in.remove(id);
     if (s == null) return;
     if (speaking.value == from) {
-      _heardAt[from] = DateTime.now();
+      _markHeard(id, from);
       speaking.value = null;
     }
     s.close();

@@ -450,7 +450,7 @@ class AppState extends ChangeNotifier {
     _autoSent.add(sent);
   }
 
-  /// 話し終えた。リアルタイムで届かなかった人がいれば、録音（1秒以上）を送る。届けられたら true。
+  /// 話し終えた。録音（1秒以上）を送る（リアルタイムで聞こえていた人の端末では流れない）。届けられたら true。
   Future<bool> endTalk() async {
     if (!talking) return false;
     _talkLimit?.cancel();
@@ -464,8 +464,8 @@ class AppState extends ChangeNotifier {
     _pendingWav = null;
     final targets = _targets(to);
     lastTalkLive = targets.isNotEmpty && targets.every(heard.contains);
-    // 全員がリアルタイムで聞いていたら、録音は送らない
-    if (lastTalkLive) return true;
+    // 録音はいつも送る。「つながった」だけでは相手に聞こえていたとは限らない（音を鳴らせない状態など）。
+    // リアルタイムで実際に聞こえていた人の端末は、届いた録音を流さない（二重に聞こえない）。
     if (wav == null) return heard.isNotEmpty;
     final sec = wavSeconds(wav).clamp(0, maxTalkSeconds);
     if (sec < 1) return heard.isNotEmpty;
@@ -715,6 +715,14 @@ class AppState extends ChangeNotifier {
     final beep = builtinClip(defaultSoundId)!;
     voice.play(beep.audio!);
     return beep.seconds;
+  }
+
+  /// アラームの音を、止めるまでくり返し鳴らす（「起きた！」か「あと5分」を押すまで）。
+  /// 音のあとに少し間を入れたものを、途切れずにくり返す。
+  void ringLoop() {
+    final c = alarmVoice.clip;
+    final audio = c.audio ?? builtinClip(defaultSoundId)!.audio!;
+    voice.play(withTrailingSilence(audio, const Duration(milliseconds: 800)), loop: true);
   }
 
   /// 今日自分あてに届いた声（新しい順）。録音がまだ読み込めていないものは除く。

@@ -1,6 +1,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
+import '../platform/web_audio.dart';
+
 /// Googleアカウントでのログイン。
 ///
 /// 最初は名前なし（匿名）のアカウントで使い始める。Googleとつなぐと、
@@ -33,6 +35,15 @@ class GoogleAuth {
   /// そのGoogleアカウントがすでに別のWAKEのアカウントとつながっていたら、そちらに入り直す
   /// （前に使っていたアカウントに戻る）。戻り値は画面に出す一言。
   static Future<String> link() async {
+    try {
+      return await _link();
+    } finally {
+      // ログインの画面から戻ると、iPhoneでは音の仕組みが無音のままになることがある。次のタップで作り直す
+      markWebAudioStale();
+    }
+  }
+
+  static Future<String> _link() async {
     final u = _user;
     if (u == null) return 'ログインの準備ができていません。もう一度試してください';
     try {
@@ -67,6 +78,8 @@ class GoogleAuth {
       return null;
     } on FirebaseAuthException catch (e) {
       return _message(e);
+    } finally {
+      markWebAudioStale();
     }
   }
 

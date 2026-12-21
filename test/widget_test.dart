@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart' show EditableText, NavigatorState, Navigat
 import 'package:flutter_test/flutter_test.dart';
 import 'package:group_wakeup/audio/voice_io.dart';
 import 'package:group_wakeup/main.dart';
+import 'package:group_wakeup/screens/alarm_screen.dart';
+import 'package:material_ui/material_ui.dart' show MaterialPageRoute;
 import 'package:group_wakeup/state/app_state.dart';
 import 'package:group_wakeup/state/models.dart';
 
@@ -185,6 +187,48 @@ void main() {
     final s = AppState(voice: io);
     expect(s.ringOnce(), 3);
     expect(wavSeconds(io.lastPlayed!), 3);
+  });
+
+  test('アラームは止めるまでくり返し鳴る（音のあとに少し間を入れる）', () {
+    final io = FakeVoiceIO();
+    final s = AppState(voice: io);
+    s.ringLoop();
+    expect(io.lastLooped, isTrue);
+    expect(io.stopped, isFalse);
+    // 電子音（3秒）のあとに0.8秒の間
+    final wav = io.lastPlayed!;
+    final rate = ByteData.sublistView(wav, 24, 28).getUint32(0, Endian.little);
+    expect((wav.length - 44) / (rate * 2), closeTo(3.8, 0.01));
+  });
+
+  test('くり返し用の間は、16bit・モノラルのWAVにだけ足す', () {
+    final wav = wavFromPcm16(Uint8List(voiceSampleRate * 2));
+    final padded = withTrailingSilence(wav, const Duration(seconds: 1));
+    expect(padded.length, wav.length + voiceSampleRate * 2);
+    expect(wavSeconds(padded), 2);
+    final broken = Uint8List(10);
+    expect(withTrailingSilence(broken, const Duration(seconds: 1)), same(broken));
+  });
+
+  testWidgets('アラーム画面は戻る操作では閉じず、「起きた！」で止まる', (tester) async {
+    final io = FakeVoiceIO();
+    final state = AppState(voice: io);
+    await tester.pumpWidget(GroupWakeupApp(state: state));
+    final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+    nav.push(MaterialPageRoute<void>(builder: (_) => const AlarmScreen()));
+    await tester.pumpAndSettle();
+    expect(io.lastLooped, isTrue);
+
+    // 戻る操作（Androidの戻るボタンなど）では閉じない
+    await nav.maybePop();
+    await tester.pumpAndSettle();
+    expect(find.text('起きた！'), findsOneWidget);
+    expect(io.stopped, isFalse);
+
+    await tester.tap(find.text('起きた！'));
+    await tester.pumpAndSettle();
+    expect(find.text('起きた！'), findsNothing);
+    expect(io.stopped, isTrue);
   });
 
   testWidgets('おやすみモードが小さい画面でもはみ出さない', (tester) async {

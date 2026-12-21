@@ -21,7 +21,8 @@ abstract class VoiceIO {
   /// 録音を捨てる。
   Future<void> cancel();
 
-  Future<void> play(Uint8List wav);
+  /// 鳴らす。[loop] なら [stopPlayback] を呼ぶまでくり返す（アラーム）。
+  Future<void> play(Uint8List wav, {bool loop = false});
   Future<void> stopPlayback();
 
   /// あとでタップなしでも鳴らせるようにする。iPhoneのSafariでは、タップの処理の中で呼ぶ。
@@ -130,13 +131,15 @@ class DeviceVoiceIO implements VoiceIO {
   void keepAlive() => keepWebAudioAlive();
 
   @override
-  Future<void> play(Uint8List wav) async {
+  Future<void> play(Uint8List wav, {bool loop = false}) async {
     // ブラウザでは Web Audio で鳴らす（タップなしでも鳴る）。使えなければ audioplayers で。
     // タップの中で呼ばれたときは、ここで鳴らせる状態にしておく（iPhoneは止まっていることがある）
-    unlockWebAudio();
-    if (playWebAudio(wav)) return;
+    // （声が届いたときなど、タップの外からも呼ばれるので、怪しいときの作り直しはしない）
+    unlockWebAudio(inTap: false);
+    if (playWebAudio(wav, loop: loop)) return;
     final p = _player ??= AudioPlayer();
     await p.stop();
+    await p.setReleaseMode(loop ? ReleaseMode.loop : ReleaseMode.release);
     await p.play(BytesSource(wav, mimeType: 'audio/wav'));
   }
 
@@ -164,8 +167,18 @@ class FakeVoiceIO implements VoiceIO {
   @override
   Future<void> cancel() async => recording = false;
 
+  /// 最後にくり返しで鳴らしたか。
+  bool lastLooped = false;
+
+  /// [stopPlayback] で止めたあとか。
+  bool stopped = false;
+
   @override
-  Future<void> play(Uint8List wav) async => lastPlayed = wav;
+  Future<void> play(Uint8List wav, {bool loop = false}) async {
+    lastPlayed = wav;
+    lastLooped = loop;
+    stopped = false;
+  }
 
   bool unlocked = false;
   @override
@@ -174,7 +187,24 @@ class FakeVoiceIO implements VoiceIO {
   void keepAlive() {}
 
   @override
-  Future<void> stopPlayback() async {}
+  Future<void> stopPlayback() async => stopped = true;
+}
+
+/// WAV（16bit・モノラル）のうしろに無音を足す。くり返し鳴らすときの間にする。
+/// 形がちがうWAVなら、そのまま返す。
+Uint8List withTrailingSilence(Uint8List wav, Duration gap) {
+  if (wav.length <= 44) return wav;
+  final h = ByteData.sublistView(wav, 0, 44);
+  final channels = h.getUint16(22, Endian.little);
+  final bits = h.getUint16(34, Endian.little);
+  if (channels != 1 || bits != 16) return wav;
+  final rate = h.getUint32(24, Endian.little);
+  final pcm = Uint8List.sublistView(wav, 44);
+  final pad = Uint8List(rate * gap.inMilliseconds ~/ 1000 * 2);
+  return wavFromPcm16((BytesBuilder(copy: false)
+        ..add(pcm)
+        ..add(pad))
+      .takeBytes(), sampleRate: rate);
 }
 
 /// 声がないときに鳴らす電子音（ピピピッ・ピピピッ、約3秒）。
