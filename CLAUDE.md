@@ -1,0 +1,104 @@
+# CLAUDE.md — WAKE（グループで起こし合う目覚ましアプリ）
+
+このファイルは、パソコンのClaude Codeでこのリポジトリを開いたときに最初に読む「引き継ぎメモ」です。
+これまでの作業はクラウドのClaude Code（claude.ai のプロジェクト）で進めてきました。
+
+> **このリポジトリは公開（public）です。** 鍵・パスワード・メールアドレス・個人情報は、コードにもこのファイルにも絶対に書かないこと。
+> 秘密は GitHub の Secrets か Google Cloud の Secret Manager に置く。
+
+## 持ち主について（作業の進め方）
+
+- 持ち主は日本語で話す。返事も日本語で。プログラミングの専門家ではないので、操作をお願いするときは「どこを押す → 何を入れる」まで一歩ずつ丁寧に書く。
+- 持ち主の機材：パソコンは **Windows**、試す電話は **iPhone**。
+- **出来上がりの品質を強く求める。** 試していないものを「できました」と渡すと不満になる。報告の前に必ず本番URL（またはお試しURL）で自分で動かして確かめる。
+- 本番に見本データ・偽データを出さない（空から始める）。
+- 確認用に作ったテスト用グループ・メンバーは、確認が終わったら必ず片づける（下の「テスト用グループの片づけ」）。持ち主の本物のグループは消さない。
+- 持ち主が「web」とだけ書いたら、本番URL（https://group-wakeup.web.app）を返す。
+
+## アプリの構想
+
+アプリ名は **WAKE**（表示名だけ。バンドルID・パッケージ名・URLは元のまま）。
+
+- グループで起床状況を共有する（起きた／まだ寝てる／アラーム前）。グループ定員30人、複数グループに入れる。グループ共通の起床時刻あり。
+- 寝ている人に**声**を送る。アラーム時刻に鳴るのは自分で設定した目覚まし音で固定。鳴っている最中・スヌーズ中に届いた声は1回流してから目覚まし音に戻る。
+- 録音ライブラリ：グループの標準目覚まし音に設定／個人に送る。
+- **トランシーバー**（Push to Talk）：1回押すと流し続けるリアルタイム（WebRTC）、相手は「話し返す」で双方向。メンバーごとの「電話」ボタンは個人あてトランシーバー、シートから「通話にする」で普通の電話にもできる。
+  - 「相手の操作なしに同時に話す」「出る前から声を流す」はiOSの決まりで不可、と持ち主に説明済み。
+- 記録：早起きランキング、カレンダー。
+- **せかいの朝クラブ**：世界の同じ時間帯（5時台・6時台…）に起きる人の公開チャット（本物）。通報・ブロックあり。
+- グループチャット（文字・声・ひとことボタン、起床イベントの自動投稿）。
+- 届いた声・トランシーバー録音は24時間でアプリが自動削除。送った声は「ライブラリに保存する？」で選ぶ。
+- ログイン：匿名で始めて、Googleとつなげられる。
+- デザイン：「ガラスの輪」（深い青緑の夜、すりガラスのカード、起床人数の光る輪、アクセント #5cf2d6）。かっこいい次世代感があって、わかりやすいこと。
+
+## 技術構成
+
+- **Flutter**（`lib/`）。iPhone・Android・Web を1つのコードで。Flutter 3.50.3（stable）。
+- **Firebase** プロジェクト `group-wakeup`（Firestore は東京、Blaze プラン）。
+  - 認証：匿名 + Google。
+  - 声（30秒まで・WAV 11kHz）は Cloud Storage を使わず **Firestore に Blob で保存**。
+  - 通知：Cloud Functions（`functions/index.js`, Node 22）が Firestore の書き込みをきっかけに送る。Web の届け先は `users/{uid}.webTokens`。
+  - セキュリティルール：`firestore.rules`（テストは `test_rules/`）。
+- 主なフォルダ：
+  ```
+  lib/main.dart        入口（--dart-define=DEMO=true でFirebaseなしの仮データ起動）
+  lib/state/           データの形と状態
+  lib/data/            Firestoreとのやりとり
+  lib/screens/         画面
+  lib/audio/           録音・再生・アラーム・トランシーバー
+  lib/calls/           通話（WebRTC・CallKit）
+  lib/platform/        Web専用の処理（通知・音・画面ロック防止）
+  lib/push/            プッシュ通知
+  functions/           Cloud Functions（通知）
+  scripts/             ルール反映・テスト用グループ片づけ
+  test/  test_rules/   テスト
+  ```
+
+## 本番とお試し
+
+- 本番Web版：**https://group-wakeup.web.app**
+- iPhoneでは Safari で開いて「ホーム画面に追加」したWAKEから「通知をオンにする」で通知が届く。
+- プルリクエストを出すと、7日間有効の**お試しURL**（`group-wakeup--pr…web.app`）が自動で作られ、PRにコメントされる。
+
+## 公開の仕組み（GitHub Actions）
+
+- `main` に入ると自動で：Web版のテスト・ビルド・本番公開（`deploy-web.yml`）と、`firestore.rules` の反映（`scripts/deploy-rules.mjs`）。
+- `functions/` が `main` に入ると自動で：通知の関数を公開（`deploy-functions.yml`「通知の仕組みを公開」）。
+- `ios-build.yml`：iPhone向けに署名なしでビルドできるかの確認（GitHubのMac）。
+- 鍵は GitHub Secrets の `FIREBASE_SERVICE_ACCOUNT`（登録済み）。
+- 作業の流れ：**mainに直接pushしない。ブランチを作ってプルリクエスト → お試しURLで確認 → マージ。** push・PR作成の前に持ち主に一言確認する。
+- リポジトリを公開にしたのは、Actions の無料時間を使い切ったため（公開リポジトリは無料）。
+
+## テスト用グループの片づけ
+
+GitHub の「Actions」→「テスト用グループを片づける」→「Run workflow」で、消すグループの招待コード（カンマ区切り）を入れて実行する。
+持ち主の本物のグループは `scripts/cleanup-test-groups.mjs` の `PROTECTED` で守られている。
+
+## 手元での動かし方
+
+```
+flutter pub get
+flutter test                          # アプリのテスト
+flutter run -d chrome                 # Web版を手元で
+flutter run --dart-define=DEMO=true   # Firebaseなし・仮データ
+cd test_rules && npm install && npm test   # ルールのテスト（Node.js と Java 21 が必要）
+```
+
+## つまずいた点（同じ失敗をしないために）
+
+- PRを続けてマージすると公開が競合して古い版が勝った → ワークフローに `concurrency` を入れて解決済み。
+- ルールの自動反映が `continue-on-error` で失敗を隠していた → Rules API を直接呼ぶ方式にして解決。ルールを変える機能は、本番で実際に保存できるか確かめる。
+- ボタンの文字は `fontFamily` を指定しないとGoogleフォント待ちで「□」になる。Web版は `--no-web-resources-cdn` でビルドし、Noto Sans JP を同梱。
+- iPhone Safari：音声セッションが `playback` だとマイクが使えない → 録音中だけ `play-and-record`。聞くだけのiPhoneは相手の声が小さい → 消音audio要素＋AudioContextで増幅。ホーム画面から開いたときに音が出ない問題も対策済み。
+- Cloud Functions の初回公開は、権限（Eventarc）が行き渡るまで数分待って再実行が必要だった。
+- Android の APK ビルドで Maven Central が 429 を返すことがある → 少し待って再試行。
+- 直接つながらない回線用の TURN サーバーは未導入（必要になったら持ち主に相談。アカウント作成が要る）。
+
+## 残っている作業
+
+1. **本物のiPhoneアプリ**（持ち主の希望）：画面が消えていてもマナーモードでも鳴るアラーム（AlarmKit, iOS 26+）、ロック中に声が届く、本物の電話の着信（CallKit + PushKit）。
+   - **Apple Developer 登録（年12,800円）は持ち主の希望で「一番最後」。** それまで登録を求めない。
+   - Appleの鍵が要る関数（`notifyTalk` / `notifyDirectTalk` / `ringCall`）は `APPLE_READY=1` のときだけ公開。登録後に、ワークフローへ `APPLE_READY=1` と Secret Manager の鍵（`APNS_*`）を足す。
+   - 配布は TestFlight。ビルドはGitHubのMac、またはクラウドMac（Codemagic など。アカウント作成は事前に持ち主に確認）。
+2. Android：正確なアラーム（`USE_EXACT_ALARM`）と全画面通知で、届いた声をアラームとして鳴らす（実機確認）。
+3. `README.md` の「いまできること」「次にやること」が古いので、いつか今の状態に書き直す。
