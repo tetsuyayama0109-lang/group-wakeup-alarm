@@ -342,7 +342,8 @@ class FirestoreBackend implements GroupBackend {
   static Future<({List<GroupSummary> groups, MySettings settings})> groupSummaries(String uid) async {
     final db = FirebaseFirestore.instance;
     final user = (await db.collection('users').doc(uid).get()).data() ?? const <String, dynamic>{};
-    final ids = <String>{?user['groupId'] as String?, ...((user['groupIds'] as List?)?.cast<String>() ?? const [])};
+    // 入った順（groupIds の順）。並びが開くたびに変わらないように
+    final ids = <String>{...((user['groupIds'] as List?)?.cast<String>() ?? const []), ?user['groupId'] as String?};
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     Future<GroupSummary?> one(String id) async {

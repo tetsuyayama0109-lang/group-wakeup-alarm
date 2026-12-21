@@ -42,12 +42,19 @@ class GroupScreen extends StatelessWidget {
             Row(
               children: [
                 if (state.groups != null)
-                  IconButton(
-                    onPressed: state.groups!.showList,
-                    tooltip: 'グループの一覧',
-                    icon: const Icon(Icons.arrow_back_ios_new, size: 18),
-                    color: AppColors.muted,
-                    visualDensity: VisualDensity.compact,
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: OutlinedButton(
+                      onPressed: state.groups!.showList,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(44, 36),
+                        backgroundColor: Colors.transparent,
+                        foregroundColor: AppColors.text,
+                        side: const BorderSide(color: AppColors.border),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      child: const Text('＜ 一覧', style: TextStyle(fontFamily: 'NotoSansJP', fontSize: 13)),
+                    ),
                   ),
                 Expanded(
                   child: Semantics(
