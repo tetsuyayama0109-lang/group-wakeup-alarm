@@ -95,13 +95,93 @@ class AppState extends ChangeNotifier {
         final before = {for (final x in _voicesToMe) '${x.from}|${x.clipId}'};
         final arrived = v.any((x) => !before.contains('${x.from}|${x.clipId}'));
         final snoozing = _snoozeAt;
-        if (arrived && snoozing != null && this.now.isBefore(snoozing)) _snoozeAt = this.now;
+        if (playVoices && arrived && snoozing != null && this.now.isBefore(snoozing)) _snoozeAt = this.now;
         _voicesToMe = v;
         _voicesReceived = true;
         _autoPlayVoices();
         notifyListeners();
       }),
     );
+    _subs.add(server.mySettings().listen(_onSettings));
+  }
+
+  // ---- 声の受け取りとアラームの設定（どのグループでも同じ） ----
+
+  /// 届いた「声のメッセージ」を、開いているときに自動で流すか。オフならお知らせだけ。
+  bool playVoices = true;
+
+  /// トランシーバーの声を流すか。オフなら流さず、リアルタイムの呼びかけにも出ない。
+  bool playTalks = true;
+
+  /// アラームに使うグループ。null はまだ決めていない（開いているグループで鳴る）。
+  String? alarmGroupId;
+
+  /// アラームに使うグループが、いま開いているグループとちがうときの、そのグループの名前と時刻。
+  AlarmGroupInfo? alarmGroup;
+  StreamSubscription<AlarmGroupInfo?>? _alarmGroupSub;
+
+  void _onSettings(MySettings s) {
+    playVoices = s.playVoices;
+    playTalks = s.playTalks;
+    _live?.setListening(playTalks);
+    if (s.alarmGroupId != alarmGroupId) {
+      alarmGroupId = s.alarmGroupId;
+      _watchAlarmGroup();
+    }
+    notifyListeners();
+  }
+
+  void _watchAlarmGroup() {
+    _alarmGroupSub?.cancel();
+    _alarmGroupSub = null;
+    alarmGroup = null;
+    final b = backend, id = alarmGroupId;
+    if (b == null || id == null || id == b.groupId) return;
+    _alarmGroupSub = b.alarmGroupInfo(id).listen((info) {
+      alarmGroup = info;
+      _syncNativeAlarm();
+      notifyListeners();
+    }, onError: (Object _) {});
+  }
+
+  void setPlayVoices(bool on) {
+    playVoices = on;
+    _send((b) => b.setPlayVoices(on));
+    notifyListeners();
+  }
+
+  void setPlayTalks(bool on) {
+    playTalks = on;
+    _live?.setListening(on);
+    if (!on) voice.stopPlayback();
+    _send((b) => b.setPlayTalks(on));
+    notifyListeners();
+  }
+
+  /// アラームを、ほかのグループの時刻で鳴らすか。
+  /// アラームに使うグループが決まっていない・このグループ・見つからない（抜けたなど）ときは false
+  /// （いま開いているグループの時刻で鳴る）。
+  bool get alarmElsewhere {
+    final b = backend, id = alarmGroupId;
+    return b != null && id != null && id != b.groupId && alarmGroup != null;
+  }
+
+  /// アラームが鳴る時刻（0:00からの分）。アラームに使うグループでの自分の時刻。
+  int get alarmMinute {
+    if (alarmElsewhere) return alarmGroup!.minute;
+    return hasMe ? me.plannedMinute : 0;
+  }
+
+  /// アラームを、いま開いているグループの時刻で鳴らすようにする。
+  void useThisGroupForAlarm() {
+    final b = backend;
+    if (b == null) return;
+    alarmGroupId = b.groupId;
+    _watchAlarmGroup();
+    _snoozeAt = null;
+    _send((x) => x.setAlarmGroup(b.groupId));
+    _syncNativeAlarm();
+    notifyListeners();
   }
 
   // ---- 届いた声をすぐ流す ----
@@ -127,6 +207,11 @@ class AppState extends ChangeNotifier {
       if (c == null || c.audio == null) continue; // 録音がまだ届いていない。届いたらもう一度ここに来る
       _playedVoices.add(key);
       if (_blocked.contains(v.from)) continue;
+      // 自動で流さない設定：音は出さず、届いたお知らせだけ出す（ライブラリ・ホームからあとで聞ける）
+      if (!playVoices) {
+        _incomingVoice.add(v.from);
+        continue;
+      }
       // アラームが鳴っている最中・「あと5分」で待っている間は、アラーム画面で1回流してから元の音に戻す
       final snoozing = _snoozeAt != null;
       if (alarmRinging || snoozing) {
@@ -156,6 +241,7 @@ class AppState extends ChangeNotifier {
   LiveTalk? _live;
   set live(LiveTalk? v) {
     _live = v;
+    v?.setListening(playTalks);
     // つながった人数が変わったら、話している人の画面を更新する
     v?.connected.addListener(notifyListeners);
   }
@@ -179,7 +265,7 @@ class AppState extends ChangeNotifier {
     final n = nativeAlarm;
     if (n == null || !n.supported || !hasMe) return;
     final v = alarmVoice;
-    final key = alarmOn ? '${me.plannedMinute}|${v.clip.id}|${v.clip.audio?.length ?? 0}|${v.from?.name}' : 'off';
+    final key = alarmOn ? '$alarmMinute|${v.clip.id}|${v.clip.audio?.length ?? 0}|${v.from?.name}' : 'off';
     if (key == _nativeAlarmKey) return;
     _nativeAlarmKey = key;
     if (!alarmOn) {
@@ -188,7 +274,7 @@ class AppState extends ChangeNotifier {
     }
     final from = v.from;
     n.schedule(
-      minute: me.plannedMinute,
+      minute: alarmMinute,
       title: from != null ? '${from.name}さんの声で起きる時間です' : '起きる時間です',
       wav: v.clip.audio,
     );
@@ -272,6 +358,7 @@ class AppState extends ChangeNotifier {
       s.cancel();
     }
     _ticker?.cancel();
+    _alarmGroupSub?.cancel();
     _worldSub?.cancel();
     _incoming.close();
     _talkLimit?.cancel();
@@ -364,7 +451,7 @@ class AppState extends ChangeNotifier {
           !_blocked.contains(x.from) &&
           !(live?.heardLiveRecently(x.from) ?? false)) {
         final a = x.audio;
-        if (a != null) voice.play(a);
+        if (a != null && playTalks) voice.play(a);
         if (x.to == myId) _incomingDirect.add(x);
       }
     }
@@ -385,7 +472,7 @@ class AppState extends ChangeNotifier {
           !_blocked.contains(x.from) &&
           !(live?.heardLiveRecently(x.from) ?? false)) {
         final a = x.audio;
-        if (a != null) voice.play(a);
+        if (a != null && playTalks) voice.play(a);
       }
     }
     _talksLoaded = true;
@@ -400,7 +487,7 @@ class AppState extends ChangeNotifier {
       // 個人あての声は "d:" から始まる
       final talk = t.talkId.startsWith('d:') ? await b.directTalk(t.talkId.substring(2)) : await b.talk(t.talkId);
       final a = talk?.audio;
-      if (a != null && !_blocked.contains(talk!.from)) {
+      if (a != null && playTalks && !_blocked.contains(talk!.from)) {
         await voice.play(a);
         await Future<void>.delayed(Duration(seconds: talk.seconds));
       }
@@ -808,6 +895,13 @@ class AppState extends ChangeNotifier {
   void armAlarm() {
     _armedAt = now;
     _snoozeAt = null;
+    // アラームに使うグループがまだ決まっていなければ、このグループにする
+    // （ほかのグループを開いたときに、そちらの時刻でも鳴らないように）
+    final b = backend;
+    if (b != null && alarmGroupId == null) {
+      alarmGroupId = b.groupId;
+      _send((x) => x.setAlarmGroup(b.groupId));
+    }
     notifyListeners();
   }
 
@@ -822,7 +916,7 @@ class AppState extends ChangeNotifier {
     if (a == null || !hasMe) return null;
     final snooze = _snoozeAt;
     if (snooze != null) return snooze;
-    final m = me.plannedMinute;
+    final m = alarmMinute;
     var t = DateTime(a.year, a.month, a.day, m ~/ 60, m % 60);
     // おやすみモードにした分より前なら、次の日のその時刻
     if (t.isBefore(DateTime(a.year, a.month, a.day, a.hour, a.minute))) t = t.add(const Duration(days: 1));

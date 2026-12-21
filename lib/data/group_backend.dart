@@ -23,6 +23,28 @@ class RemoteMember {
   final int groupWakeSeen;
 }
 
+/// その人の設定（どのグループ・どの端末でも同じ）。users/{uid} に置く。
+class MySettings {
+  const MySettings({this.playVoices = true, this.playTalks = true, this.alarmGroupId});
+
+  /// 届いた「声のメッセージ」を、開いているときに自動で流すか。
+  final bool playVoices;
+
+  /// トランシーバーの声を流すか。
+  final bool playTalks;
+
+  /// アラームに使うグループ。null はまだ決めていない（開いているグループで鳴る）。
+  final String? alarmGroupId;
+}
+
+/// アラームに使うグループの名前と、そこでの自分の起きる時刻。
+class AlarmGroupInfo {
+  const AlarmGroupInfo({required this.name, required this.minute});
+
+  final String name;
+  final int minute;
+}
+
 /// グループ共通の起きる時刻。
 class GroupWake {
   const GroupWake({required this.minute, required this.byName, required this.version});
@@ -129,6 +151,17 @@ abstract class GroupBackend {
   /// せかいの朝クラブのルールに同意したか。
   Stream<bool> worldRulesAgreed();
   Future<void> agreeWorldRules();
+
+  /// 声の受け取りとアラームの設定。
+  Stream<MySettings> mySettings();
+  Future<void> setPlayVoices(bool on);
+  Future<void> setPlayTalks(bool on);
+
+  /// アラームに使うグループを決める。
+  Future<void> setAlarmGroup(String groupId);
+
+  /// ほかのグループ（アラームに使うグループ）の名前と、そこでの自分の起きる時刻。
+  Stream<AlarmGroupInfo?> alarmGroupInfo(String groupId);
 }
 
 /// 1日1回の「起きた」記録。

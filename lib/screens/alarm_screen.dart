@@ -91,7 +91,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
           child: Column(
             children: [
               Text(
-                state.hasMe ? 'アラーム · ${formatMinute(state.me.plannedMinute)}' : 'アラーム',
+                state.hasMe ? 'アラーム · ${formatMinute(state.alarmMinute)}' : 'アラーム',
                 style: const TextStyle(color: AppColors.alarmMuted, fontSize: 15),
               ),
               Text(

@@ -299,6 +299,66 @@ class FirestoreBackend implements GroupBackend {
   }, SetOptions(merge: true));
 
   @override
+  Stream<MySettings> mySettings() => _db.collection('users').doc(uid).snapshots().map((d) {
+    final data = d.data() ?? const {};
+    return MySettings(
+      playVoices: data['playVoices'] as bool? ?? true,
+      playTalks: data['playTalks'] as bool? ?? true,
+      alarmGroupId: data['alarmGroupId'] as String?,
+    );
+  });
+
+  @override
+  Future<void> setPlayVoices(bool on) =>
+      _db.collection('users').doc(uid).set({'playVoices': on}, SetOptions(merge: true));
+
+  @override
+  Future<void> setPlayTalks(bool on) =>
+      _db.collection('users').doc(uid).set({'playTalks': on}, SetOptions(merge: true));
+
+  @override
+  Future<void> setAlarmGroup(String groupId) =>
+      _db.collection('users').doc(uid).set({'alarmGroupId': groupId}, SetOptions(merge: true));
+
+  @override
+  Stream<AlarmGroupInfo?> alarmGroupInfo(String groupId) {
+    // グループの名前と、そこでの自分の時刻の2つを読み、合わせて返す
+    final group = _db.collection('groups').doc(groupId);
+    String? name;
+    int? minute;
+    late final StreamController<AlarmGroupInfo?> out;
+    final subs = <StreamSubscription<dynamic>>[];
+    void emit() {
+      final n = name, m = minute;
+      if (n != null && m != null) out.add(AlarmGroupInfo(name: n, minute: m));
+    }
+
+    out = StreamController<AlarmGroupInfo?>(
+      onListen: () {
+        subs.add(
+          group.snapshots().listen((d) {
+            name = d.data()?['name'] as String? ?? 'グループ';
+            emit();
+          }, onError: (Object _) => out.add(null)),
+        );
+        subs.add(
+          group.collection('members').doc(uid).snapshots().listen((d) {
+            minute = d.data()?['plannedMinute'] as int?;
+            if (minute == null) out.add(null);
+            emit();
+          }, onError: (Object _) => out.add(null)),
+        );
+      },
+      onCancel: () async {
+        for (final s in subs) {
+          await s.cancel();
+        }
+      },
+    );
+    return out.stream;
+  }
+
+  @override
   Future<void> addMessage(ChatKind kind, String text) => _group.collection('messages').add({
     'kind': kind.name,
     'text': text,
