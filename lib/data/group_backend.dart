@@ -23,6 +23,41 @@ class RemoteMember {
   final int groupWakeSeen;
 }
 
+/// その人の設定（どの端末でも同じ）。users/{uid} に置く。
+class MySettings {
+  const MySettings({this.mutedVoices = const {}, this.mutedTalks = const {}, this.alarmGroupId});
+
+  /// 届いた「声のメッセージ」を自動で流さないグループ。
+  final Set<String> mutedVoices;
+
+  /// トランシーバーの声を流さないグループ。
+  final Set<String> mutedTalks;
+
+  /// アラームがオンのグループ（オンにできるのは1つだけ）。null はどのグループもオフ。
+  final String? alarmGroupId;
+}
+
+/// グループ一覧に出す、1つのグループのようす。
+class GroupSummary {
+  const GroupSummary({
+    required this.id,
+    required this.name,
+    required this.memberCount,
+    required this.wokeToday,
+    required this.myMinute,
+  });
+
+  final String id;
+  final String name;
+  final int memberCount;
+
+  /// 今朝起きた人数。
+  final int wokeToday;
+
+  /// このグループでの自分の起きる時刻（0:00からの分）。
+  final int? myMinute;
+}
+
 /// グループ共通の起きる時刻。
 class GroupWake {
   const GroupWake({required this.minute, required this.byName, required this.version});
@@ -129,6 +164,16 @@ abstract class GroupBackend {
   /// せかいの朝クラブのルールに同意したか。
   Stream<bool> worldRulesAgreed();
   Future<void> agreeWorldRules();
+
+  /// 声の受け取りとアラームの設定。
+  Stream<MySettings> mySettings();
+
+  /// このグループの声のメッセージ・トランシーバーの声を流すか。
+  Future<void> setPlayVoices(bool on);
+  Future<void> setPlayTalks(bool on);
+
+  /// アラームをオンにするグループ。null ならどのグループもオフ。
+  Future<void> setAlarmGroup(String? groupId);
 }
 
 /// 1日1回の「起きた」記録。

@@ -8,7 +8,10 @@ import '../widgets/common.dart';
 
 /// はじめての人：名前と起きる時刻を決めて、グループを作るか招待コードで入る。
 class OnboardingScreen extends StatefulWidget {
-  const OnboardingScreen({super.key, required this.onCreate, required this.onJoin, this.onGoogle});
+  const OnboardingScreen({super.key, required this.onCreate, required this.onJoin, this.onGoogle, this.startWithJoin = false});
+
+  /// 最初から「招待コードで入る」を選んでおく。
+  final bool startWithJoin;
 
   /// Googleでログインする（前に使っていた人）。うまくいかなければ、画面に出す一言を返す。
   final Future<String?> Function()? onGoogle;
@@ -35,6 +38,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.startWithJoin) _mode = 1;
     // 招待リンク（?code=XXXXXX）から開いたら、「招待コードで入る」にコードを入れておく
     final code = Uri.base.queryParameters['code']?.trim().toUpperCase();
     if (code != null && code.isNotEmpty) {

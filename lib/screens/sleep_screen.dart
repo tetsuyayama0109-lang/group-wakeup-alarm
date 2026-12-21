@@ -67,7 +67,7 @@ class _SleepScreenState extends State<SleepScreen> {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final at = state.snoozeUntil ?? (state.hasMe ? state.me.plannedMinute : 0);
+    final at = state.snoozeUntil ?? state.alarmMinute;
     return Scaffold(
       backgroundColor: const Color(0xFF03080A),
       body: SafeArea(

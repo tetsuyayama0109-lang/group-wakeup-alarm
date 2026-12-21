@@ -129,7 +129,21 @@ class LiveTalk {
     return at != null && DateTime.now().difference(at) < within;
   }
 
+  /// トランシーバーの声を受け取るか（設定でオフにできる）。オフなら呼びかけに出ない。
+  bool _listening = true;
+
+  void setListening(bool on) {
+    _listening = on;
+    if (on) return;
+    // オフにしたら、いま流れている声も止める
+    for (final e in _in.entries.toList()) {
+      final from = e.value.from;
+      _endIncoming(e.key, from);
+    }
+  }
+
   void _onIncoming(QuerySnapshot<Map<String, dynamic>> snap) {
+    if (!_listening) return;
     final now = DateTime.now();
     for (final d in snap.docs) {
       if (_in.containsKey(d.id)) continue;
@@ -143,7 +157,7 @@ class LiveTalk {
   Future<void> _answer(QueryDocumentSnapshot<Map<String, dynamic>> d) async {
     final from = d['from'] as String;
     final pc = await createPeerConnection(_config);
-    final s = _Session(d.reference, pc);
+    final s = _Session(d.reference, pc, from: from);
     _in[d.id] = s;
     // 聞くだけ（自分のマイクは使わない）
     await pc.addTransceiver(
@@ -168,7 +182,7 @@ class LiveTalk {
     pc.onConnectionState = (st) {
       if (st == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         speaking.value = from;
-        _heardAt[from] = DateTime.now();
+        _markHeard(d.id, from);
       } else if (st == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
           st == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
           st == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
@@ -192,11 +206,19 @@ class LiveTalk {
     );
   }
 
+  /// 実際に聞こえていたときだけ「リアルタイムで聞いた」と覚える。
+  /// つながっても、音を鳴らせない状態（まだタップしていないiPhoneなど）なら聞こえていないので、
+  /// あとから届く録音をちゃんと流す（以前は「つながった」だけで録音を流さず、声が消えていた）。
+  void _markHeard(String id, String from) {
+    if (kIsWeb && !remoteAudible(_webAudio[id])) return;
+    _heardAt[from] = DateTime.now();
+  }
+
   void _endIncoming(String id, String from) {
     final s = _in.remove(id);
     if (s == null) return;
     if (speaking.value == from) {
-      _heardAt[from] = DateTime.now();
+      _markHeard(id, from);
       speaking.value = null;
     }
     s.close();
@@ -242,9 +264,12 @@ class LiveTalk {
 }
 
 class _Session {
-  _Session(this.doc, this.pc);
+  _Session(this.doc, this.pc, {this.from = ''});
   final DocumentReference<Map<String, dynamic>> doc;
   final RTCPeerConnection pc;
+
+  /// 聞く側のとき：話している人。
+  final String from;
   final subs = <StreamSubscription<dynamic>>[];
 
   Future<void> close() async {

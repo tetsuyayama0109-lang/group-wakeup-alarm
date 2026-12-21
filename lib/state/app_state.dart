@@ -95,14 +95,112 @@ class AppState extends ChangeNotifier {
         final before = {for (final x in _voicesToMe) '${x.from}|${x.clipId}'};
         final arrived = v.any((x) => !before.contains('${x.from}|${x.clipId}'));
         final snoozing = _snoozeAt;
-        if (arrived && snoozing != null && this.now.isBefore(snoozing)) _snoozeAt = this.now;
+        if (playVoices && arrived && snoozing != null && this.now.isBefore(snoozing)) _snoozeAt = this.now;
         _voicesToMe = v;
         _voicesReceived = true;
         _autoPlayVoices();
         notifyListeners();
       }),
     );
+    _subs.add(server.mySettings().listen(_onSettings));
   }
+
+  // ---- 声の受け取りとアラームの設定（グループごと） ----
+
+  /// このグループの「声のメッセージ」を、開いているときに自動で流すか。オフならお知らせだけ。
+  bool playVoices = true;
+
+  /// このグループのトランシーバーの声を流すか。オフなら流さず、リアルタイムの呼びかけにも出ない。
+  bool playTalks = true;
+
+  /// アラームがオンのグループ（オンにできるのは1つだけ）。null はどのグループもオフ。
+  String? alarmGroupId;
+
+  /// 設定をサーバーから一度でも受け取ったか（受け取るまでは端末のアラームを触らない）。
+  bool _settingsLoaded = false;
+
+  void _onSettings(MySettings s) {
+    final g = backend?.groupId;
+    playVoices = !s.mutedVoices.contains(g);
+    playTalks = !s.mutedTalks.contains(g);
+    _live?.setListening(playTalks);
+    if (!playTalks) _dropQueued(talk: true);
+    if (!playVoices) _dropQueued(talk: false);
+    alarmGroupId = s.alarmGroupId;
+    _settingsLoaded = true;
+    notifyListeners();
+  }
+
+  void setPlayVoices(bool on) {
+    playVoices = on;
+    if (!on) _dropQueued(talk: false);
+    _send((b) => b.setPlayVoices(on));
+    notifyListeners();
+  }
+
+  void setPlayTalks(bool on) {
+    playTalks = on;
+    _live?.setListening(on);
+    if (!on) _dropQueued(talk: true);
+    _send((b) => b.setPlayTalks(on));
+    notifyListeners();
+  }
+
+  /// アラームが鳴る時刻（0:00からの分）。
+  int get alarmMinute => hasMe ? me.plannedMinute : 0;
+
+  /// ほかのグループのアラームがオンになっているか（このグループはオフ）。
+  bool get alarmOnElsewhere {
+    final b = backend, id = alarmGroupId;
+    return b != null && id != null && id != b.groupId;
+  }
+
+  // ---- 届いた声を順番に流す ----
+  // 録音で届いた声（トランシーバー・声のメッセージ）は、途中で止めずに1人分を最後まで流してから次を流す。
+
+  final _queue = <({Uint8List wav, bool talk})>[];
+  ({Uint8List wav, bool talk})? _playing;
+  Timer? _playingTimer;
+
+  /// 流す順番に加える。何も流れていなければ、すぐ流す。
+  void _enqueue(Uint8List wav, {required bool talk}) {
+    _queue.add((wav: wav, talk: talk));
+    _playNext();
+  }
+
+  void _playNext() {
+    if (_playing != null || _alarmRinging || _queue.isEmpty) return;
+    final next = _queue.removeAt(0);
+    _playing = next;
+    voice.play(next.wav);
+    // 流し終わるころに次へ（少し間をあける）
+    _playingTimer = Timer(wavDuration(next.wav) + const Duration(milliseconds: 400), () {
+      _playing = null;
+      _playingTimer = null;
+      _playNext();
+    });
+  }
+
+  /// 流している声を止める（次の声は流さない）。
+  void _stopQueue() {
+    _playingTimer?.cancel();
+    _playingTimer = null;
+    _playing = null;
+  }
+
+  /// オフにした種類の声を、順番待ちから外す。いま流れていれば止める。
+  void _dropQueued({required bool talk}) {
+    _queue.removeWhere((x) => x.talk == talk);
+    if (_playing?.talk == talk) {
+      _stopQueue();
+      voice.stopPlayback();
+      _playNext();
+    }
+  }
+
+  /// 順番待ちの声の数（流しているものを含む）。
+  @visibleForTesting
+  int get queuedVoices => _queue.length + (_playing == null ? 0 : 1);
 
   // ---- 届いた声をすぐ流す ----
 
@@ -111,7 +209,20 @@ class AppState extends ChangeNotifier {
   bool _voicesReceived = false;
 
   /// アラームが鳴っている画面では、そちらが鳴らすのでここでは流さない。
-  bool alarmRinging = false;
+  /// 鳴っている間に届いたトランシーバーの声は待たせておき、止めたあとに順番に流す。
+  bool get alarmRinging => _alarmRinging;
+  bool _alarmRinging = false;
+  set alarmRinging(bool on) {
+    _alarmRinging = on;
+    if (on) {
+      // アラームの音に替わる。流していた声は、あとで最初から流し直す
+      final cut = _playing;
+      _stopQueue();
+      if (cut != null) _queue.insert(0, cut);
+    } else {
+      _playNext();
+    }
+  }
 
   /// 開いている間に届いた声（声を送る）を、すぐ1回流す。録音の読み込みが後から来ても流す。
   void _autoPlayVoices() {
@@ -127,13 +238,18 @@ class AppState extends ChangeNotifier {
       if (c == null || c.audio == null) continue; // 録音がまだ届いていない。届いたらもう一度ここに来る
       _playedVoices.add(key);
       if (_blocked.contains(v.from)) continue;
+      // 自動で流さない設定：音は出さず、届いたお知らせだけ出す（ライブラリ・ホームからあとで聞ける）
+      if (!playVoices) {
+        _incomingVoice.add(v.from);
+        continue;
+      }
       // アラームが鳴っている最中・「あと5分」で待っている間は、アラーム画面で1回流してから元の音に戻す
       final snoozing = _snoozeAt != null;
       if (alarmRinging || snoozing) {
         _ringVoice = (clip: c, from: members.where((m) => m.id == v.from).firstOrNull);
         continue;
       }
-      playClip(c);
+      _enqueue(c.audio!, talk: false);
       _incomingVoice.add(v.from);
     }
     // 最初の一覧（開いたときにすでにあった声）は流さない。録音の読み込みを待ってから「読み込み済み」にする
@@ -156,6 +272,7 @@ class AppState extends ChangeNotifier {
   LiveTalk? _live;
   set live(LiveTalk? v) {
     _live = v;
+    v?.setListening(playTalks);
     // つながった人数が変わったら、話している人の画面を更新する
     v?.connected.addListener(notifyListeners);
   }
@@ -178,8 +295,10 @@ class AppState extends ChangeNotifier {
   void _syncNativeAlarm() {
     final n = nativeAlarm;
     if (n == null || !n.supported || !hasMe) return;
+    // 設定を受け取るまでと、ほかのグループのアラームがオンのときは触らない（そちらのグループが入れる）
+    if (backend != null && (!_settingsLoaded || alarmOnElsewhere)) return;
     final v = alarmVoice;
-    final key = alarmOn ? '${me.plannedMinute}|${v.clip.id}|${v.clip.audio?.length ?? 0}|${v.from?.name}' : 'off';
+    final key = alarmOn ? '$alarmMinute|${v.clip.id}|${v.clip.audio?.length ?? 0}|${v.from?.name}' : 'off';
     if (key == _nativeAlarmKey) return;
     _nativeAlarmKey = key;
     if (!alarmOn) {
@@ -188,7 +307,7 @@ class AppState extends ChangeNotifier {
     }
     final from = v.from;
     n.schedule(
-      minute: me.plannedMinute,
+      minute: alarmMinute,
       title: from != null ? '${from.name}さんの声で起きる時間です' : '起きる時間です',
       wav: v.clip.audio,
     );
@@ -272,6 +391,7 @@ class AppState extends ChangeNotifier {
       s.cancel();
     }
     _ticker?.cancel();
+    _stopQueue();
     _worldSub?.cancel();
     _incoming.close();
     _talkLimit?.cancel();
@@ -364,7 +484,7 @@ class AppState extends ChangeNotifier {
           !_blocked.contains(x.from) &&
           !(live?.heardLiveRecently(x.from) ?? false)) {
         final a = x.audio;
-        if (a != null) voice.play(a);
+        if (a != null && playTalks) _enqueue(a, talk: true);
         if (x.to == myId) _incomingDirect.add(x);
       }
     }
@@ -385,7 +505,7 @@ class AppState extends ChangeNotifier {
           !_blocked.contains(x.from) &&
           !(live?.heardLiveRecently(x.from) ?? false)) {
         final a = x.audio;
-        if (a != null) voice.play(a);
+        if (a != null && playTalks) _enqueue(a, talk: true);
       }
     }
     _talksLoaded = true;
@@ -400,7 +520,7 @@ class AppState extends ChangeNotifier {
       // 個人あての声は "d:" から始まる
       final talk = t.talkId.startsWith('d:') ? await b.directTalk(t.talkId.substring(2)) : await b.talk(t.talkId);
       final a = talk?.audio;
-      if (a != null && !_blocked.contains(talk!.from)) {
+      if (a != null && playTalks && !_blocked.contains(talk!.from)) {
         await voice.play(a);
         await Future<void>.delayed(Duration(seconds: talk.seconds));
       }
@@ -450,7 +570,7 @@ class AppState extends ChangeNotifier {
     _autoSent.add(sent);
   }
 
-  /// 話し終えた。リアルタイムで届かなかった人がいれば、録音（1秒以上）を送る。届けられたら true。
+  /// 話し終えた。録音（1秒以上）を送る（リアルタイムで聞こえていた人の端末では流れない）。届けられたら true。
   Future<bool> endTalk() async {
     if (!talking) return false;
     _talkLimit?.cancel();
@@ -464,8 +584,8 @@ class AppState extends ChangeNotifier {
     _pendingWav = null;
     final targets = _targets(to);
     lastTalkLive = targets.isNotEmpty && targets.every(heard.contains);
-    // 全員がリアルタイムで聞いていたら、録音は送らない
-    if (lastTalkLive) return true;
+    // 録音はいつも送る。「つながった」だけでは相手に聞こえていたとは限らない（音を鳴らせない状態など）。
+    // リアルタイムで実際に聞こえていた人の端末は、届いた録音を流さない（二重に聞こえない）。
     if (wav == null) return heard.isNotEmpty;
     final sec = wavSeconds(wav).clamp(0, maxTalkSeconds);
     if (sec < 1) return heard.isNotEmpty;
@@ -717,6 +837,14 @@ class AppState extends ChangeNotifier {
     return beep.seconds;
   }
 
+  /// アラームの音を、止めるまでくり返し鳴らす（「起きた！」か「あと5分」を押すまで）。
+  /// 音のあとに少し間を入れたものを、途切れずにくり返す。
+  void ringLoop() {
+    final c = alarmVoice.clip;
+    final audio = c.audio ?? builtinClip(defaultSoundId)!.audio!;
+    voice.play(withTrailingSilence(audio, const Duration(milliseconds: 800)), loop: true);
+  }
+
   /// 今日自分あてに届いた声（新しい順）。録音がまだ読み込めていないものは除く。
   /// 届いた声や録音を残しておく時間。
   static const keepVoicesFor = Duration(hours: 24);
@@ -771,8 +899,15 @@ class AppState extends ChangeNotifier {
 
   // ---- アラーム ----
 
-  /// アラームのオン・オフ（この端末だけの設定）。
-  bool alarmOn = true;
+  /// このグループのアラームがオンか。オンにできるのは、入っているグループのうち1つだけ。
+  /// （デモでは、この端末だけのオン・オフ）
+  bool get alarmOn {
+    final b = backend;
+    if (b == null) return _demoAlarmOn;
+    return !_settingsLoaded || alarmGroupId == b.groupId; // 設定を受け取るまでは、鳴らすほうに倒す
+  }
+
+  bool _demoAlarmOn = true;
 
   /// 「あと5分」で次に鳴らす時刻。
   DateTime? _snoozeAt;
@@ -814,7 +949,7 @@ class AppState extends ChangeNotifier {
     if (a == null || !hasMe) return null;
     final snooze = _snoozeAt;
     if (snooze != null) return snooze;
-    final m = me.plannedMinute;
+    final m = alarmMinute;
     var t = DateTime(a.year, a.month, a.day, m ~/ 60, m % 60);
     // おやすみモードにした分より前なら、次の日のその時刻
     if (t.isBefore(DateTime(a.year, a.month, a.day, a.hour, a.minute))) t = t.add(const Duration(days: 1));
@@ -836,8 +971,16 @@ class AppState extends ChangeNotifier {
     _snoozeAt = null;
   }
 
+  /// このグループのアラームをオン・オフする。オンにすると、ほかのグループのアラームはオフになる。
   void setAlarmOn(bool on) {
-    alarmOn = on;
+    final b = backend;
+    if (b == null) {
+      _demoAlarmOn = on;
+    } else {
+      alarmGroupId = on ? b.groupId : null;
+      _send((x) => x.setAlarmGroup(on ? b.groupId : null));
+    }
+    if (!on) _snoozeAt = null;
     notifyListeners();
   }
 
@@ -1056,12 +1199,9 @@ class AppScope extends InheritedNotifier<AppState> {
   static AppState of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
 }
 
-/// 入っているグループの一覧・切り替え・追加。
+/// グループの一覧に戻る（入っているグループを選び直す・作る・招待コードで入る）。
 class GroupActions {
-  const GroupActions({required this.list, required this.switchTo, required this.create, required this.join});
+  const GroupActions({required this.showList});
 
-  final Future<List<({String id, String name})>> Function() list;
-  final Future<void> Function(String groupId) switchTo;
-  final Future<void> Function({required String groupName, required String myName, required int plannedMinute}) create;
-  final Future<bool> Function({required String code, required String myName, required int plannedMinute}) join;
+  final VoidCallback showList;
 }

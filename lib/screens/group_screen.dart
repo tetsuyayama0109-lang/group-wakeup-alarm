@@ -13,7 +13,6 @@ import '../widgets/talk_button.dart';
 import 'alarm_screen.dart';
 import 'direct_walkie.dart';
 import 'incoming_call_screen.dart';
-import 'group_switcher.dart';
 import 'record_screen.dart';
 import 'sleep_screen.dart';
 
@@ -42,12 +41,27 @@ class GroupScreen extends StatelessWidget {
           children: [
             Row(
               children: [
+                if (state.groups != null)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: OutlinedButton(
+                      onPressed: state.groups!.showList,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(44, 36),
+                        backgroundColor: Colors.transparent,
+                        foregroundColor: AppColors.text,
+                        side: const BorderSide(color: AppColors.border),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      child: const Text('＜ 一覧', style: TextStyle(fontFamily: 'NotoSansJP', fontSize: 13)),
+                    ),
+                  ),
                 Expanded(
                   child: Semantics(
                     button: state.groups != null,
-                    label: 'グループを切り替える',
+                    label: 'グループの一覧に戻る',
                     child: InkWell(
-                      onTap: state.groups == null ? null : () => showGroupSwitcher(context),
+                      onTap: state.groups?.showList,
                       borderRadius: BorderRadius.circular(8),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),
@@ -70,7 +84,6 @@ class GroupScreen extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            if (state.groups != null) const Icon(Icons.expand_more, color: AppColors.muted, size: 20),
                           ],
                         ),
                       ),
@@ -141,6 +154,7 @@ class GroupScreen extends StatelessWidget {
               ),
             const SizedBox(height: 12),
             const _WalkieCard(),
+            if (state.backend != null) ...[const SizedBox(height: 12), const _ListenCard()],
             if (state.backend == null) ...[
               const SizedBox(height: 12),
               const Text(
@@ -336,7 +350,10 @@ class _AlarmCard extends StatelessWidget {
               ),
               Switch(
                 value: state.alarmOn,
-                onChanged: state.setAlarmOn,
+                onChanged: (on) {
+                  state.setAlarmOn(on);
+                  showToast(context, on ? 'このグループのアラームをオンにしました' : 'このグループのアラームをオフにしました');
+                },
                 activeThumbColor: AppColors.onAccent,
                 activeTrackColor: AppColors.accent,
               ),
@@ -371,6 +388,14 @@ class _AlarmCard extends StatelessWidget {
               child: Text(
                 state.alarmOn ? '画面を消しても、アプリを閉じても、この時刻に鳴ります' : 'アラームはオフです',
                 style: const TextStyle(color: AppColors.muted, fontSize: 12),
+              ),
+            ),
+          if (state.alarmOnElsewhere)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'ほかのグループのアラームがオンです。ここでオンにすると、そちらはオフになります（オンにできるのは1つだけ）',
+                style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.5),
               ),
             ),
           const SizedBox(height: 4),
@@ -461,6 +486,51 @@ class _ReceivedVoices extends StatelessWidget {
 
 /// トランシーバー：押しているあいだ話して、離すとグループ全員に届く。
 /// iPhoneアプリでは、ロック中の相手のiPhoneからもそのまま流れる。
+/// 声の受け取り：届いた声・トランシーバーを、開いているときに流すかどうか。
+class _ListenCard extends StatelessWidget {
+  const _ListenCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    Widget row(IconData icon, String title, bool on, ValueChanged<bool> set) => Row(
+      children: [
+        Icon(icon, size: 20, color: on ? AppColors.accent : AppColors.muted),
+        const SizedBox(width: 10),
+        Expanded(child: Text(title, style: const TextStyle(fontSize: 14))),
+        Switch(
+          value: on,
+          onChanged: set,
+          activeThumbColor: AppColors.onAccent,
+          activeTrackColor: AppColors.accent,
+        ),
+      ],
+    );
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('このグループの声の受け取り', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          row(Icons.chat_bubble_outline, '届いた声のメッセージを流す', state.playVoices, (v) {
+            state.setPlayVoices(v);
+            showToast(context, v ? '届いた声を、すぐ流します' : '届いた声は流さず、お知らせだけ出します');
+          }),
+          row(Icons.settings_voice_outlined, 'トランシーバーの声を流す', state.playTalks, (v) {
+            state.setPlayTalks(v);
+            showToast(context, v ? 'トランシーバーの声を流します' : 'トランシーバーの声は流しません');
+          }),
+          const Text(
+            'グループごとに決められます。オフにすると、アプリを開いていても音は出ません。届いた声は、ホームの「あなたに届いた声」からあとで聞けます。目覚ましの音は鳴ります',
+            style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.5),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _WalkieCard extends StatelessWidget {
   const _WalkieCard();
 

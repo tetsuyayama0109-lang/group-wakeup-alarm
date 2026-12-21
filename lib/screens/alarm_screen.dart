@@ -18,7 +18,12 @@ class AlarmScreen extends StatefulWidget {
 class _AlarmScreenState extends State<AlarmScreen> {
   late final AppState _state = AppScope.of(context);
   bool _started = false;
-  Timer? _loop;
+
+  /// 届いた声を流し終えたら、目覚まし音に戻すためのタイマー。
+  Timer? _back;
+
+  /// 鳴らせる状態が切れないように、ときどき起こすタイマー。
+  Timer? _keep;
   Member? _heard;
 
   @override
@@ -29,27 +34,27 @@ class _AlarmScreenState extends State<AlarmScreen> {
       _state.alarmRinging = true;
       _state.addListener(_onState);
       _ring();
+      _keep = Timer.periodic(const Duration(seconds: 10), (_) => _state.voice.keepAlive());
     }
   }
 
-  /// 止めるまで、設定した目覚まし音をくり返し鳴らす。
+  /// 「起きた！」か「あと5分」を押すまで、設定した目覚まし音を途切れずにくり返す。
   /// 途中で声が届いたら、その声を1回流してから目覚まし音に戻る。
   void _ring() {
     if (!mounted) return;
+    _back?.cancel();
     final v = _state.takeRingVoice();
     if (v != null && _state.playClip(v.clip)) {
       setState(() => _heard = v.from);
-      _loop = Timer(Duration(seconds: v.clip.seconds + 1), _ring);
+      _back = Timer(Duration(seconds: v.clip.seconds + 1), _ring);
       return;
     }
-    final seconds = _state.ringOnce();
-    _loop = Timer(Duration(seconds: seconds + 2), _ring);
+    _state.ringLoop();
   }
 
   /// 鳴っている最中に新しい声が届いたら、今の音を止めて、すぐその声を流す。
   void _onState() {
     if (!mounted || !_state.hasRingVoice) return;
-    _loop?.cancel();
     _state.voice.stopPlayback();
     _ring();
   }
@@ -59,7 +64,8 @@ class _AlarmScreenState extends State<AlarmScreen> {
     _state.alarmRinging = false;
     _state.takeRingVoice();
     _state.removeListener(_onState);
-    _loop?.cancel();
+    _back?.cancel();
+    _keep?.cancel();
     _state.voice.stopPlayback();
     super.dispose();
   }
@@ -69,6 +75,14 @@ class _AlarmScreenState extends State<AlarmScreen> {
     final state = AppScope.of(context);
     final alarm = state.alarmVoice;
     final sender = _heard;
+    // 戻るボタン・戻るジェスチャーでは止まらない（「起きた！」か「あと5分」を押すまで鳴り続ける）
+    return PopScope(
+      canPop: false,
+      child: _body(context, state, alarm, sender),
+    );
+  }
+
+  Widget _body(BuildContext context, AppState state, ({VoiceClip clip, Member? from}) alarm, Member? sender) {
     return Scaffold(
       backgroundColor: AppColors.alarmBg,
       body: SafeArea(
@@ -77,7 +91,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
           child: Column(
             children: [
               Text(
-                state.hasMe ? 'アラーム · ${formatMinute(state.me.plannedMinute)}' : 'アラーム',
+                state.hasMe ? 'アラーム · ${formatMinute(state.alarmMinute)}' : 'アラーム',
                 style: const TextStyle(color: AppColors.alarmMuted, fontSize: 15),
               ),
               Text(
@@ -117,8 +131,11 @@ class _AlarmScreenState extends State<AlarmScreen> {
                       children: [
                         const Expanded(child: Waveform(barWidth: 5, maxHeight: 40)),
                         IconButton(
-                          tooltip: 'もう一度鳴らす',
-                          onPressed: state.ringOnce,
+                          tooltip: '最初から鳴らし直す',
+                          onPressed: () {
+                            state.voice.unlock();
+                            _ring();
+                          },
                           icon: const Icon(Icons.replay, color: AppColors.accent),
                         ),
                       ],
@@ -128,7 +145,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                '個人あての声がないときは、グループの目覚まし音「${state.groupClip.title}」が鳴ります',
+                '「起きた！」か「あと5分」を押すまで鳴り続けます',
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: AppColors.alarmMuted, fontSize: 12, height: 1.6),
               ),

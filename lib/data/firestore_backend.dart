@@ -299,6 +299,82 @@ class FirestoreBackend implements GroupBackend {
   }, SetOptions(merge: true));
 
   @override
+  Stream<MySettings> mySettings() => _db.collection('users').doc(uid).snapshots().map((d) => settingsFrom(d.data()));
+
+  static MySettings settingsFrom(Map<String, dynamic>? data) {
+    Set<String> ids(Object? v) => {...((v as List?) ?? const []).whereType<String>()};
+    final alarm = data?['alarmGroupId'];
+    return MySettings(
+      mutedVoices: ids(data?['muteVoices']),
+      mutedTalks: ids(data?['muteTalks']),
+      alarmGroupId: alarm is String && alarm.isNotEmpty ? alarm : null,
+    );
+  }
+
+  @override
+  Future<void> setPlayVoices(bool on) => _db.collection('users').doc(uid).set({
+    'muteVoices': on ? FieldValue.arrayRemove([groupId]) : FieldValue.arrayUnion([groupId]),
+  }, SetOptions(merge: true));
+
+  @override
+  Future<void> setPlayTalks(bool on) => _db.collection('users').doc(uid).set({
+    'muteTalks': on ? FieldValue.arrayRemove([groupId]) : FieldValue.arrayUnion([groupId]),
+  }, SetOptions(merge: true));
+
+  @override
+  Future<void> setAlarmGroup(String? id) => setAlarmGroupFor(uid, id);
+
+  /// アラームをオンにするグループを決める（null ならどれもオフ。オフは空の文字で残す）。
+  static Future<void> setAlarmGroupFor(String uid, String? id) => FirebaseFirestore.instance
+      .collection('users')
+      .doc(uid)
+      .set({'alarmGroupId': id ?? ''}, SetOptions(merge: true));
+
+  /// アラームをまだ一度も決めていなければ、このグループをオンにする（はじめてのグループ・前からの人）。
+  static Future<void> ensureAlarmGroup(String uid, String groupId) async {
+    final ref = FirebaseFirestore.instance.collection('users').doc(uid);
+    final d = await ref.get();
+    if (d.data()?.containsKey('alarmGroupId') ?? false) return;
+    await ref.set({'alarmGroupId': groupId}, SetOptions(merge: true));
+  }
+
+  /// グループ一覧に出す、入っているグループのようすと、自分の設定。
+  static Future<({List<GroupSummary> groups, MySettings settings})> groupSummaries(String uid) async {
+    final db = FirebaseFirestore.instance;
+    final user = (await db.collection('users').doc(uid).get()).data() ?? const <String, dynamic>{};
+    // 入った順（groupIds の順）。並びが開くたびに変わらないように
+    final ids = <String>{...((user['groupIds'] as List?)?.cast<String>() ?? const []), ?user['groupId'] as String?};
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    Future<GroupSummary?> one(String id) async {
+      try {
+        final g = await db.collection('groups').doc(id).get();
+        if (!g.exists) return null;
+        final members = await g.reference.collection('members').get();
+        var woke = 0;
+        int? mine;
+        for (final m in members.docs) {
+          final at = (m.data()['wokeAt'] as Timestamp?)?.toDate();
+          if (at != null && !at.isBefore(today)) woke++;
+          if (m.id == uid) mine = m.data()['plannedMinute'] as int?;
+        }
+        return GroupSummary(
+          id: id,
+          name: g['name'] as String? ?? 'グループ',
+          memberCount: ((g.data()?['memberIds'] as List?) ?? const []).length,
+          wokeToday: woke,
+          myMinute: mine,
+        );
+      } catch (_) {
+        return null; // 抜けたグループなどは飛ばす
+      }
+    }
+
+    final groups = [for (final s in await Future.wait(ids.map(one))) ?s];
+    return (groups: groups, settings: settingsFrom(user));
+  }
+
+  @override
   Future<void> addMessage(ChatKind kind, String text) => _group.collection('messages').add({
     'kind': kind.name,
     'text': text,
