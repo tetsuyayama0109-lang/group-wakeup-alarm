@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:group_wakeup/audio/voice_io.dart';
 import 'package:group_wakeup/main.dart';
 import 'package:group_wakeup/screens/alarm_screen.dart';
-import 'package:material_ui/material_ui.dart' show MaterialPageRoute;
+import 'package:group_wakeup/data/group_backend.dart';
+import 'package:group_wakeup/screens/group_list_screen.dart';
+import 'package:material_ui/material_ui.dart' show MaterialApp, MaterialPageRoute, Switch;
 import 'package:group_wakeup/state/app_state.dart';
 import 'package:group_wakeup/state/models.dart';
 
@@ -293,5 +295,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('はじめまして'), findsOneWidget);
     expect(state.worldRulesAgreed, isTrue);
+  });
+
+  testWidgets('グループの一覧：選ぶと開き、アラームのスイッチはオンにできるのが1つだけ', (tester) async {
+    final opened = <String>[];
+    final alarms = <String?>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GroupListScreen(
+          load: () async => (
+            groups: const [
+              GroupSummary(id: 'g1', name: '朝活', memberCount: 3, wokeToday: 1, myMinute: 420),
+              GroupSummary(id: 'g2', name: '家族', memberCount: 4, wokeToday: 2, myMinute: 390),
+            ],
+            settings: const MySettings(alarmGroupId: 'g1'),
+          ),
+          onOpen: (id) async => opened.add(id),
+          onAlarm: (id) async => alarms.add(id),
+          onCreate: () {},
+          onJoin: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('朝活'), findsOneWidget);
+    expect(find.text('3人 · 今朝 1人が起きた'), findsOneWidget);
+    expect(find.text('あなたの起きる時刻 6:30'), findsOneWidget);
+    expect(find.text('アラーム オン'), findsOneWidget);
+    expect(find.text('グループを作る'), findsOneWidget);
+    expect(find.text('招待コードで入る'), findsOneWidget);
+
+    // 家族をオンにすると、朝活はオフになる
+    await tester.tap(find.byType(Switch).last);
+    await tester.pump();
+    expect(alarms, ['g2']);
+    expect(find.text('アラーム オン'), findsOneWidget);
+    final switches = tester.widgetList<Switch>(find.byType(Switch)).map((s) => s.value).toList();
+    expect(switches, [false, true]);
+    await tester.pump(const Duration(seconds: 4)); // お知らせが消えるまで
+
+    await tester.tap(find.text('家族'));
+    await tester.pump();
+    expect(opened, ['g2']);
   });
 }

@@ -299,63 +299,78 @@ class FirestoreBackend implements GroupBackend {
   }, SetOptions(merge: true));
 
   @override
-  Stream<MySettings> mySettings() => _db.collection('users').doc(uid).snapshots().map((d) {
-    final data = d.data() ?? const {};
+  Stream<MySettings> mySettings() => _db.collection('users').doc(uid).snapshots().map((d) => settingsFrom(d.data()));
+
+  static MySettings settingsFrom(Map<String, dynamic>? data) {
+    Set<String> ids(Object? v) => {...((v as List?) ?? const []).whereType<String>()};
+    final alarm = data?['alarmGroupId'];
     return MySettings(
-      playVoices: data['playVoices'] as bool? ?? true,
-      playTalks: data['playTalks'] as bool? ?? true,
-      alarmGroupId: data['alarmGroupId'] as String?,
+      mutedVoices: ids(data?['muteVoices']),
+      mutedTalks: ids(data?['muteTalks']),
+      alarmGroupId: alarm is String && alarm.isNotEmpty ? alarm : null,
     );
-  });
+  }
 
   @override
-  Future<void> setPlayVoices(bool on) =>
-      _db.collection('users').doc(uid).set({'playVoices': on}, SetOptions(merge: true));
+  Future<void> setPlayVoices(bool on) => _db.collection('users').doc(uid).set({
+    'muteVoices': on ? FieldValue.arrayRemove([groupId]) : FieldValue.arrayUnion([groupId]),
+  }, SetOptions(merge: true));
 
   @override
-  Future<void> setPlayTalks(bool on) =>
-      _db.collection('users').doc(uid).set({'playTalks': on}, SetOptions(merge: true));
+  Future<void> setPlayTalks(bool on) => _db.collection('users').doc(uid).set({
+    'muteTalks': on ? FieldValue.arrayRemove([groupId]) : FieldValue.arrayUnion([groupId]),
+  }, SetOptions(merge: true));
 
   @override
-  Future<void> setAlarmGroup(String groupId) =>
-      _db.collection('users').doc(uid).set({'alarmGroupId': groupId}, SetOptions(merge: true));
+  Future<void> setAlarmGroup(String? id) => setAlarmGroupFor(uid, id);
 
-  @override
-  Stream<AlarmGroupInfo?> alarmGroupInfo(String groupId) {
-    // グループの名前と、そこでの自分の時刻の2つを読み、合わせて返す
-    final group = _db.collection('groups').doc(groupId);
-    String? name;
-    int? minute;
-    late final StreamController<AlarmGroupInfo?> out;
-    final subs = <StreamSubscription<dynamic>>[];
-    void emit() {
-      final n = name, m = minute;
-      if (n != null && m != null) out.add(AlarmGroupInfo(name: n, minute: m));
+  /// アラームをオンにするグループを決める（null ならどれもオフ。オフは空の文字で残す）。
+  static Future<void> setAlarmGroupFor(String uid, String? id) => FirebaseFirestore.instance
+      .collection('users')
+      .doc(uid)
+      .set({'alarmGroupId': id ?? ''}, SetOptions(merge: true));
+
+  /// アラームをまだ一度も決めていなければ、このグループをオンにする（はじめてのグループ・前からの人）。
+  static Future<void> ensureAlarmGroup(String uid, String groupId) async {
+    final ref = FirebaseFirestore.instance.collection('users').doc(uid);
+    final d = await ref.get();
+    if (d.data()?.containsKey('alarmGroupId') ?? false) return;
+    await ref.set({'alarmGroupId': groupId}, SetOptions(merge: true));
+  }
+
+  /// グループ一覧に出す、入っているグループのようすと、自分の設定。
+  static Future<({List<GroupSummary> groups, MySettings settings})> groupSummaries(String uid) async {
+    final db = FirebaseFirestore.instance;
+    final user = (await db.collection('users').doc(uid).get()).data() ?? const <String, dynamic>{};
+    final ids = <String>{?user['groupId'] as String?, ...((user['groupIds'] as List?)?.cast<String>() ?? const [])};
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    Future<GroupSummary?> one(String id) async {
+      try {
+        final g = await db.collection('groups').doc(id).get();
+        if (!g.exists) return null;
+        final members = await g.reference.collection('members').get();
+        var woke = 0;
+        int? mine;
+        for (final m in members.docs) {
+          final at = (m.data()['wokeAt'] as Timestamp?)?.toDate();
+          if (at != null && !at.isBefore(today)) woke++;
+          if (m.id == uid) mine = m.data()['plannedMinute'] as int?;
+        }
+        return GroupSummary(
+          id: id,
+          name: g['name'] as String? ?? 'グループ',
+          memberCount: ((g.data()?['memberIds'] as List?) ?? const []).length,
+          wokeToday: woke,
+          myMinute: mine,
+        );
+      } catch (_) {
+        return null; // 抜けたグループなどは飛ばす
+      }
     }
 
-    out = StreamController<AlarmGroupInfo?>(
-      onListen: () {
-        subs.add(
-          group.snapshots().listen((d) {
-            name = d.data()?['name'] as String? ?? 'グループ';
-            emit();
-          }, onError: (Object _) => out.add(null)),
-        );
-        subs.add(
-          group.collection('members').doc(uid).snapshots().listen((d) {
-            minute = d.data()?['plannedMinute'] as int?;
-            if (minute == null) out.add(null);
-            emit();
-          }, onError: (Object _) => out.add(null)),
-        );
-      },
-      onCancel: () async {
-        for (final s in subs) {
-          await s.cancel();
-        }
-      },
-    );
-    return out.stream;
+    final groups = [for (final s in await Future.wait(ids.map(one))) ?s];
+    return (groups: groups, settings: settingsFrom(user));
   }
 
   @override

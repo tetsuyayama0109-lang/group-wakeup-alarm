@@ -13,7 +13,6 @@ import '../widgets/talk_button.dart';
 import 'alarm_screen.dart';
 import 'direct_walkie.dart';
 import 'incoming_call_screen.dart';
-import 'group_switcher.dart';
 import 'record_screen.dart';
 import 'sleep_screen.dart';
 
@@ -42,12 +41,20 @@ class GroupScreen extends StatelessWidget {
           children: [
             Row(
               children: [
+                if (state.groups != null)
+                  IconButton(
+                    onPressed: state.groups!.showList,
+                    tooltip: 'グループの一覧',
+                    icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+                    color: AppColors.muted,
+                    visualDensity: VisualDensity.compact,
+                  ),
                 Expanded(
                   child: Semantics(
                     button: state.groups != null,
-                    label: 'グループを切り替える',
+                    label: 'グループの一覧に戻る',
                     child: InkWell(
-                      onTap: state.groups == null ? null : () => showGroupSwitcher(context),
+                      onTap: state.groups?.showList,
                       borderRadius: BorderRadius.circular(8),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),
@@ -70,7 +77,6 @@ class GroupScreen extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            if (state.groups != null) const Icon(Icons.expand_more, color: AppColors.muted, size: 20),
                           ],
                         ),
                       ),
@@ -337,7 +343,10 @@ class _AlarmCard extends StatelessWidget {
               ),
               Switch(
                 value: state.alarmOn,
-                onChanged: state.setAlarmOn,
+                onChanged: (on) {
+                  state.setAlarmOn(on);
+                  showToast(context, on ? 'このグループのアラームをオンにしました' : 'このグループのアラームをオフにしました');
+                },
                 activeThumbColor: AppColors.onAccent,
                 activeTrackColor: AppColors.accent,
               ),
@@ -374,7 +383,14 @@ class _AlarmCard extends StatelessWidget {
                 style: const TextStyle(color: AppColors.muted, fontSize: 12),
               ),
             ),
-          if (state.alarmElsewhere) _AlarmElsewhere(name: state.alarmGroup!.name, minute: state.alarmMinute),
+          if (state.alarmOnElsewhere)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'ほかのグループのアラームがオンです。ここでオンにすると、そちらはオフになります（オンにできるのは1つだけ）',
+                style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.5),
+              ),
+            ),
           const SizedBox(height: 4),
           InkWell(
             onTap: pickForGroup,
@@ -463,45 +479,6 @@ class _ReceivedVoices extends StatelessWidget {
 
 /// トランシーバー：押しているあいだ話して、離すとグループ全員に届く。
 /// iPhoneアプリでは、ロック中の相手のiPhoneからもそのまま流れる。
-/// アラームを、ほかのグループの時刻で鳴らしているときのお知らせ。このグループに切り替えられる。
-class _AlarmElsewhere extends StatelessWidget {
-  const _AlarmElsewhere({required this.name, required this.minute});
-
-  final String name;
-  final int minute;
-
-  @override
-  Widget build(BuildContext context) {
-    final state = AppScope.of(context);
-    return Container(
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-      decoration: BoxDecoration(
-        color: AppColors.accent.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              'アラームは「$name」の時刻（${formatMinute(minute)}）で鳴ります。このグループの時刻では鳴りません',
-              style: const TextStyle(color: AppColors.text, fontSize: 12, height: 1.5),
-            ),
-          ),
-          const SizedBox(width: 6),
-          TextButton(
-            onPressed: () {
-              state.useThisGroupForAlarm();
-              showToast(context, 'アラームを、このグループの時刻（${formatMinute(state.alarmMinute)}）で鳴らします');
-            },
-            child: const Text('こちらで鳴らす', style: TextStyle(fontFamily: 'NotoSansJP', fontSize: 12)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// 声の受け取り：届いた声・トランシーバーを、開いているときに流すかどうか。
 class _ListenCard extends StatelessWidget {
   const _ListenCard();
@@ -527,7 +504,7 @@ class _ListenCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('声の受け取り', style: TextStyle(fontWeight: FontWeight.w700)),
+          const Text('このグループの声の受け取り', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           row(Icons.record_voice_over_outlined, '届いた声のメッセージを流す', state.playVoices, (v) {
             state.setPlayVoices(v);
@@ -538,7 +515,7 @@ class _ListenCard extends StatelessWidget {
             showToast(context, v ? 'トランシーバーの声を流します' : 'トランシーバーの声は流しません');
           }),
           const Text(
-            'オフにすると、アプリを開いていても音は出ません。届いた声は、ホームの「あなたに届いた声」からあとで聞けます。目覚ましの音は鳴ります',
+            'グループごとに決められます。オフにすると、アプリを開いていても音は出ません。届いた声は、ホームの「あなたに届いた声」からあとで聞けます。目覚ましの音は鳴ります',
             style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.5),
           ),
         ],

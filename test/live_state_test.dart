@@ -117,18 +117,21 @@ class FakeBackend implements GroupBackend {
   @override
   Future<void> agreeWorldRules() async => calls.add('agree');
 
+  /// 最初に届く設定（このグループのアラームがオン）。そのあとは settingsCtrl で変える。
+  MySettings initialSettings = const MySettings(alarmGroupId: 'g1');
   final settingsCtrl = StreamController<MySettings>.broadcast();
-  final alarmGroupCtrl = StreamController<AlarmGroupInfo?>.broadcast();
   @override
-  Stream<MySettings> mySettings() => settingsCtrl.stream;
+  Stream<MySettings> mySettings() async* {
+    yield initialSettings;
+    yield* settingsCtrl.stream;
+  }
+
   @override
   Future<void> setPlayVoices(bool on) async => calls.add('playVoices $on');
   @override
   Future<void> setPlayTalks(bool on) async => calls.add('playTalks $on');
   @override
-  Future<void> setAlarmGroup(String groupId) async => calls.add('alarmGroup $groupId');
-  @override
-  Stream<AlarmGroupInfo?> alarmGroupInfo(String groupId) => alarmGroupCtrl.stream;
+  Future<void> setAlarmGroup(String? groupId) async => calls.add('alarmGroup $groupId');
 }
 
 class FakeNativeAlarm extends NativeAlarm {
@@ -516,7 +519,7 @@ void main() {
     expect(arrived, ['u2']);
   });
 
-  test('「トランシーバーの声を流す」の設定は、ほかの端末で変えても反映され、オフなら流れない', () async {
+  test('トランシーバーの声を流すかはグループごと。このグループでオフなら流れない', () async {
     final voice = FakeVoiceIO();
     final b = FakeBackend();
     final s = AppState.live(b, now: now, voice: voice);
@@ -524,7 +527,13 @@ void main() {
     b.talksCtrl.add(const []);
     await Future<void>.delayed(Duration.zero);
 
-    b.settingsCtrl.add(const MySettings(playTalks: false));
+    // ほかのグループ（g2）だけオフ：このグループでは流れる
+    b.settingsCtrl.add(const MySettings(alarmGroupId: 'g1', mutedTalks: {'g2'}));
+    await Future<void>.delayed(Duration.zero);
+    expect(s.playTalks, isTrue);
+
+    // このグループ（g1）をオフ
+    b.settingsCtrl.add(const MySettings(alarmGroupId: 'g1', mutedTalks: {'g1'}));
     await Future<void>.delayed(Duration.zero);
     expect(s.playTalks, isFalse);
     final hers = wavFromPcm16(Uint8List(30));
@@ -534,7 +543,7 @@ void main() {
     expect(s.talks.length, 1);
 
     // オンに戻すと、次からは流れる
-    b.settingsCtrl.add(const MySettings());
+    b.settingsCtrl.add(const MySettings(alarmGroupId: 'g1'));
     final next = wavFromPcm16(Uint8List(20));
     b.talksCtrl.add([
       Talk(id: 't1', from: 'u2', seconds: 1, at: now, audio: hers),
@@ -544,42 +553,70 @@ void main() {
     expect(voice.lastPlayed, same(next));
   });
 
-  test('アラームに使うグループがほかにあれば、そのグループの時刻で鳴り、このグループの時刻では鳴らない', () async {
+  test('録音で届いたトランシーバーの声は、1人分を最後まで流してから次の人を流す', () async {
+    final voice = FakeVoiceIO();
     final b = FakeBackend();
+    final s = AppState.live(b, now: now, voice: voice);
+    b.membersCtrl.add([const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 430)]);
+    b.talksCtrl.add(const []);
+    await Future<void>.delayed(Duration.zero);
+
+    // 11025Hz・16bit：2205バイトで0.1秒
+    final first = wavFromPcm16(Uint8List(2205 * 2)); // 0.2秒（流し終わって次まで0.6秒）
+    final second = wavFromPcm16(Uint8List(2205));
+    b.talksCtrl.add([
+      Talk(id: 'a', from: 'u2', seconds: 1, at: now, audio: first),
+      Talk(id: 'b', from: 'u3', seconds: 1, at: now, audio: second),
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    expect(voice.lastPlayed, same(first));
+    expect(s.queuedVoices, 2);
+
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(voice.lastPlayed, same(first), reason: '1人目の途中では、次の人を流さない');
+
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(voice.lastPlayed, same(second));
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    expect(s.queuedVoices, 0);
+  });
+
+
+  test('アラームはグループごとのスイッチ。オンにできるのは1つだけで、ほかのグループがオンならこちらは鳴らない', () async {
+    final b = FakeBackend()..initialSettings = const MySettings(alarmGroupId: 'g2');
     final s = AppState.live(b, now: now, voice: FakeVoiceIO()); // 今は7:12
     b.membersCtrl.add([const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 7 * 60 + 30)]);
     await Future<void>.delayed(Duration.zero);
-
-    b.settingsCtrl.add(const MySettings(alarmGroupId: 'g2'));
-    await Future<void>.delayed(Duration.zero);
-    b.alarmGroupCtrl.add(const AlarmGroupInfo(name: '家族', minute: 8 * 60));
-    await Future<void>.delayed(Duration.zero);
-    expect(s.alarmElsewhere, isTrue);
-    expect(s.alarmMinute, 8 * 60);
+    expect(s.alarmOn, isFalse);
+    expect(s.alarmOnElsewhere, isTrue);
 
     s.armAlarm();
-    expect(s.alarmTarget, DateTime(2026, 12, 20, 8));
-    expect(b.calls, isNot(contains('alarmGroup g1'))); // すでに決まっているので変えない
-    s.debugNow = DateTime(2026, 12, 20, 7, 31);
-    expect(s.alarmDue, isFalse); // このグループの7:30では鳴らない
-    s.debugNow = DateTime(2026, 12, 20, 8, 0, 10);
+    s.debugNow = DateTime(2026, 12, 20, 7, 30, 10);
+    expect(s.alarmDue, isFalse, reason: 'ほかのグループのアラームがオンなので鳴らない');
+
+    // こちらをオンにすると、ほかのグループはオフになる（設定は1つだけ）
+    s.setAlarmOn(true);
+    expect(b.calls, contains('alarmGroup g1'));
+    expect(s.alarmOn, isTrue);
+    expect(s.alarmOnElsewhere, isFalse);
     expect(s.alarmDue, isTrue);
 
-    // 「こちらで鳴らす」で、このグループの時刻に切り替わる
-    s.useThisGroupForAlarm();
-    expect(b.calls, contains('alarmGroup g1'));
-    expect(s.alarmElsewhere, isFalse);
-    expect(s.alarmMinute, 7 * 60 + 30);
+    // オフにすると、どのグループも鳴らない
+    s.setAlarmOn(false);
+    expect(b.calls.last, 'alarmGroup null');
+    expect(s.alarmOn, isFalse);
+    expect(s.alarmOnElsewhere, isFalse);
   });
 
-  test('アラームに使うグループが決まっていなければ、おやすみモードにしたグループに決まる', () async {
-    final b = FakeBackend();
-    final s = AppState.live(b, now: now, voice: FakeVoiceIO());
+  test('ほかのグループのアラームがオンなら、iPhoneの端末のアラームはこのグループでは入れ直さない', () async {
+    final b = FakeBackend()..initialSettings = const MySettings(alarmGroupId: 'g2');
+    final alarm = FakeNativeAlarm();
+    final s = AppState.live(b, now: now, voice: FakeVoiceIO(), nativeAlarm: alarm);
     b.membersCtrl.add([const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 430)]);
     await Future<void>.delayed(Duration.zero);
-    s.armAlarm();
-    await Future<void>.delayed(Duration.zero);
-    expect(b.calls, contains('alarmGroup g1'));
-    expect(s.alarmGroupId, 'g1');
+    expect(alarm.calls, isEmpty);
+
+    s.setAlarmOn(true);
+    expect(alarm.calls.single, startsWith('schedule 430 '));
   });
 }

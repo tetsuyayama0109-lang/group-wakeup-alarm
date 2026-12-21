@@ -23,26 +23,39 @@ class RemoteMember {
   final int groupWakeSeen;
 }
 
-/// その人の設定（どのグループ・どの端末でも同じ）。users/{uid} に置く。
+/// その人の設定（どの端末でも同じ）。users/{uid} に置く。
 class MySettings {
-  const MySettings({this.playVoices = true, this.playTalks = true, this.alarmGroupId});
+  const MySettings({this.mutedVoices = const {}, this.mutedTalks = const {}, this.alarmGroupId});
 
-  /// 届いた「声のメッセージ」を、開いているときに自動で流すか。
-  final bool playVoices;
+  /// 届いた「声のメッセージ」を自動で流さないグループ。
+  final Set<String> mutedVoices;
 
-  /// トランシーバーの声を流すか。
-  final bool playTalks;
+  /// トランシーバーの声を流さないグループ。
+  final Set<String> mutedTalks;
 
-  /// アラームに使うグループ。null はまだ決めていない（開いているグループで鳴る）。
+  /// アラームがオンのグループ（オンにできるのは1つだけ）。null はどのグループもオフ。
   final String? alarmGroupId;
 }
 
-/// アラームに使うグループの名前と、そこでの自分の起きる時刻。
-class AlarmGroupInfo {
-  const AlarmGroupInfo({required this.name, required this.minute});
+/// グループ一覧に出す、1つのグループのようす。
+class GroupSummary {
+  const GroupSummary({
+    required this.id,
+    required this.name,
+    required this.memberCount,
+    required this.wokeToday,
+    required this.myMinute,
+  });
 
+  final String id;
   final String name;
-  final int minute;
+  final int memberCount;
+
+  /// 今朝起きた人数。
+  final int wokeToday;
+
+  /// このグループでの自分の起きる時刻（0:00からの分）。
+  final int? myMinute;
 }
 
 /// グループ共通の起きる時刻。
@@ -154,14 +167,13 @@ abstract class GroupBackend {
 
   /// 声の受け取りとアラームの設定。
   Stream<MySettings> mySettings();
+
+  /// このグループの声のメッセージ・トランシーバーの声を流すか。
   Future<void> setPlayVoices(bool on);
   Future<void> setPlayTalks(bool on);
 
-  /// アラームに使うグループを決める。
-  Future<void> setAlarmGroup(String groupId);
-
-  /// ほかのグループ（アラームに使うグループ）の名前と、そこでの自分の起きる時刻。
-  Stream<AlarmGroupInfo?> alarmGroupInfo(String groupId);
+  /// アラームをオンにするグループ。null ならどのグループもオフ。
+  Future<void> setAlarmGroup(String? groupId);
 }
 
 /// 1日1回の「起きた」記録。

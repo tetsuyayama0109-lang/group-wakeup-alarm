@@ -105,47 +105,35 @@ class AppState extends ChangeNotifier {
     _subs.add(server.mySettings().listen(_onSettings));
   }
 
-  // ---- 声の受け取りとアラームの設定（どのグループでも同じ） ----
+  // ---- 声の受け取りとアラームの設定（グループごと） ----
 
-  /// 届いた「声のメッセージ」を、開いているときに自動で流すか。オフならお知らせだけ。
+  /// このグループの「声のメッセージ」を、開いているときに自動で流すか。オフならお知らせだけ。
   bool playVoices = true;
 
-  /// トランシーバーの声を流すか。オフなら流さず、リアルタイムの呼びかけにも出ない。
+  /// このグループのトランシーバーの声を流すか。オフなら流さず、リアルタイムの呼びかけにも出ない。
   bool playTalks = true;
 
-  /// アラームに使うグループ。null はまだ決めていない（開いているグループで鳴る）。
+  /// アラームがオンのグループ（オンにできるのは1つだけ）。null はどのグループもオフ。
   String? alarmGroupId;
 
-  /// アラームに使うグループが、いま開いているグループとちがうときの、そのグループの名前と時刻。
-  AlarmGroupInfo? alarmGroup;
-  StreamSubscription<AlarmGroupInfo?>? _alarmGroupSub;
+  /// 設定をサーバーから一度でも受け取ったか（受け取るまでは端末のアラームを触らない）。
+  bool _settingsLoaded = false;
 
   void _onSettings(MySettings s) {
-    playVoices = s.playVoices;
-    playTalks = s.playTalks;
+    final g = backend?.groupId;
+    playVoices = !s.mutedVoices.contains(g);
+    playTalks = !s.mutedTalks.contains(g);
     _live?.setListening(playTalks);
-    if (s.alarmGroupId != alarmGroupId) {
-      alarmGroupId = s.alarmGroupId;
-      _watchAlarmGroup();
-    }
+    if (!playTalks) _dropQueued(talk: true);
+    if (!playVoices) _dropQueued(talk: false);
+    alarmGroupId = s.alarmGroupId;
+    _settingsLoaded = true;
     notifyListeners();
-  }
-
-  void _watchAlarmGroup() {
-    _alarmGroupSub?.cancel();
-    _alarmGroupSub = null;
-    alarmGroup = null;
-    final b = backend, id = alarmGroupId;
-    if (b == null || id == null || id == b.groupId) return;
-    _alarmGroupSub = b.alarmGroupInfo(id).listen((info) {
-      alarmGroup = info;
-      _syncNativeAlarm();
-      notifyListeners();
-    }, onError: (Object _) {});
   }
 
   void setPlayVoices(bool on) {
     playVoices = on;
+    if (!on) _dropQueued(talk: false);
     _send((b) => b.setPlayVoices(on));
     notifyListeners();
   }
@@ -153,36 +141,66 @@ class AppState extends ChangeNotifier {
   void setPlayTalks(bool on) {
     playTalks = on;
     _live?.setListening(on);
-    if (!on) voice.stopPlayback();
+    if (!on) _dropQueued(talk: true);
     _send((b) => b.setPlayTalks(on));
     notifyListeners();
   }
 
-  /// アラームを、ほかのグループの時刻で鳴らすか。
-  /// アラームに使うグループが決まっていない・このグループ・見つからない（抜けたなど）ときは false
-  /// （いま開いているグループの時刻で鳴る）。
-  bool get alarmElsewhere {
+  /// アラームが鳴る時刻（0:00からの分）。
+  int get alarmMinute => hasMe ? me.plannedMinute : 0;
+
+  /// ほかのグループのアラームがオンになっているか（このグループはオフ）。
+  bool get alarmOnElsewhere {
     final b = backend, id = alarmGroupId;
-    return b != null && id != null && id != b.groupId && alarmGroup != null;
+    return b != null && id != null && id != b.groupId;
   }
 
-  /// アラームが鳴る時刻（0:00からの分）。アラームに使うグループでの自分の時刻。
-  int get alarmMinute {
-    if (alarmElsewhere) return alarmGroup!.minute;
-    return hasMe ? me.plannedMinute : 0;
+  // ---- 届いた声を順番に流す ----
+  // 録音で届いた声（トランシーバー・声のメッセージ）は、途中で止めずに1人分を最後まで流してから次を流す。
+
+  final _queue = <({Uint8List wav, bool talk})>[];
+  ({Uint8List wav, bool talk})? _playing;
+  Timer? _playingTimer;
+
+  /// 流す順番に加える。何も流れていなければ、すぐ流す。
+  void _enqueue(Uint8List wav, {required bool talk}) {
+    _queue.add((wav: wav, talk: talk));
+    _playNext();
   }
 
-  /// アラームを、いま開いているグループの時刻で鳴らすようにする。
-  void useThisGroupForAlarm() {
-    final b = backend;
-    if (b == null) return;
-    alarmGroupId = b.groupId;
-    _watchAlarmGroup();
-    _snoozeAt = null;
-    _send((x) => x.setAlarmGroup(b.groupId));
-    _syncNativeAlarm();
-    notifyListeners();
+  void _playNext() {
+    if (_playing != null || _alarmRinging || _queue.isEmpty) return;
+    final next = _queue.removeAt(0);
+    _playing = next;
+    voice.play(next.wav);
+    // 流し終わるころに次へ（少し間をあける）
+    _playingTimer = Timer(wavDuration(next.wav) + const Duration(milliseconds: 400), () {
+      _playing = null;
+      _playingTimer = null;
+      _playNext();
+    });
   }
+
+  /// 流している声を止める（次の声は流さない）。
+  void _stopQueue() {
+    _playingTimer?.cancel();
+    _playingTimer = null;
+    _playing = null;
+  }
+
+  /// オフにした種類の声を、順番待ちから外す。いま流れていれば止める。
+  void _dropQueued({required bool talk}) {
+    _queue.removeWhere((x) => x.talk == talk);
+    if (_playing?.talk == talk) {
+      _stopQueue();
+      voice.stopPlayback();
+      _playNext();
+    }
+  }
+
+  /// 順番待ちの声の数（流しているものを含む）。
+  @visibleForTesting
+  int get queuedVoices => _queue.length + (_playing == null ? 0 : 1);
 
   // ---- 届いた声をすぐ流す ----
 
@@ -191,7 +209,20 @@ class AppState extends ChangeNotifier {
   bool _voicesReceived = false;
 
   /// アラームが鳴っている画面では、そちらが鳴らすのでここでは流さない。
-  bool alarmRinging = false;
+  /// 鳴っている間に届いたトランシーバーの声は待たせておき、止めたあとに順番に流す。
+  bool get alarmRinging => _alarmRinging;
+  bool _alarmRinging = false;
+  set alarmRinging(bool on) {
+    _alarmRinging = on;
+    if (on) {
+      // アラームの音に替わる。流していた声は、あとで最初から流し直す
+      final cut = _playing;
+      _stopQueue();
+      if (cut != null) _queue.insert(0, cut);
+    } else {
+      _playNext();
+    }
+  }
 
   /// 開いている間に届いた声（声を送る）を、すぐ1回流す。録音の読み込みが後から来ても流す。
   void _autoPlayVoices() {
@@ -218,7 +249,7 @@ class AppState extends ChangeNotifier {
         _ringVoice = (clip: c, from: members.where((m) => m.id == v.from).firstOrNull);
         continue;
       }
-      playClip(c);
+      _enqueue(c.audio!, talk: false);
       _incomingVoice.add(v.from);
     }
     // 最初の一覧（開いたときにすでにあった声）は流さない。録音の読み込みを待ってから「読み込み済み」にする
@@ -264,6 +295,8 @@ class AppState extends ChangeNotifier {
   void _syncNativeAlarm() {
     final n = nativeAlarm;
     if (n == null || !n.supported || !hasMe) return;
+    // 設定を受け取るまでと、ほかのグループのアラームがオンのときは触らない（そちらのグループが入れる）
+    if (backend != null && (!_settingsLoaded || alarmOnElsewhere)) return;
     final v = alarmVoice;
     final key = alarmOn ? '$alarmMinute|${v.clip.id}|${v.clip.audio?.length ?? 0}|${v.from?.name}' : 'off';
     if (key == _nativeAlarmKey) return;
@@ -358,7 +391,7 @@ class AppState extends ChangeNotifier {
       s.cancel();
     }
     _ticker?.cancel();
-    _alarmGroupSub?.cancel();
+    _stopQueue();
     _worldSub?.cancel();
     _incoming.close();
     _talkLimit?.cancel();
@@ -451,7 +484,7 @@ class AppState extends ChangeNotifier {
           !_blocked.contains(x.from) &&
           !(live?.heardLiveRecently(x.from) ?? false)) {
         final a = x.audio;
-        if (a != null && playTalks) voice.play(a);
+        if (a != null && playTalks) _enqueue(a, talk: true);
         if (x.to == myId) _incomingDirect.add(x);
       }
     }
@@ -472,7 +505,7 @@ class AppState extends ChangeNotifier {
           !_blocked.contains(x.from) &&
           !(live?.heardLiveRecently(x.from) ?? false)) {
         final a = x.audio;
-        if (a != null && playTalks) voice.play(a);
+        if (a != null && playTalks) _enqueue(a, talk: true);
       }
     }
     _talksLoaded = true;
@@ -866,8 +899,15 @@ class AppState extends ChangeNotifier {
 
   // ---- アラーム ----
 
-  /// アラームのオン・オフ（この端末だけの設定）。
-  bool alarmOn = true;
+  /// このグループのアラームがオンか。オンにできるのは、入っているグループのうち1つだけ。
+  /// （デモでは、この端末だけのオン・オフ）
+  bool get alarmOn {
+    final b = backend;
+    if (b == null) return _demoAlarmOn;
+    return !_settingsLoaded || alarmGroupId == b.groupId; // 設定を受け取るまでは、鳴らすほうに倒す
+  }
+
+  bool _demoAlarmOn = true;
 
   /// 「あと5分」で次に鳴らす時刻。
   DateTime? _snoozeAt;
@@ -895,13 +935,6 @@ class AppState extends ChangeNotifier {
   void armAlarm() {
     _armedAt = now;
     _snoozeAt = null;
-    // アラームに使うグループがまだ決まっていなければ、このグループにする
-    // （ほかのグループを開いたときに、そちらの時刻でも鳴らないように）
-    final b = backend;
-    if (b != null && alarmGroupId == null) {
-      alarmGroupId = b.groupId;
-      _send((x) => x.setAlarmGroup(b.groupId));
-    }
     notifyListeners();
   }
 
@@ -938,8 +971,16 @@ class AppState extends ChangeNotifier {
     _snoozeAt = null;
   }
 
+  /// このグループのアラームをオン・オフする。オンにすると、ほかのグループのアラームはオフになる。
   void setAlarmOn(bool on) {
-    alarmOn = on;
+    final b = backend;
+    if (b == null) {
+      _demoAlarmOn = on;
+    } else {
+      alarmGroupId = on ? b.groupId : null;
+      _send((x) => x.setAlarmGroup(on ? b.groupId : null));
+    }
+    if (!on) _snoozeAt = null;
     notifyListeners();
   }
 
@@ -1158,12 +1199,9 @@ class AppScope extends InheritedNotifier<AppState> {
   static AppState of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
 }
 
-/// 入っているグループの一覧・切り替え・追加。
+/// グループの一覧に戻る（入っているグループを選び直す・作る・招待コードで入る）。
 class GroupActions {
-  const GroupActions({required this.list, required this.switchTo, required this.create, required this.join});
+  const GroupActions({required this.showList});
 
-  final Future<List<({String id, String name})>> Function() list;
-  final Future<void> Function(String groupId) switchTo;
-  final Future<void> Function({required String groupName, required String myName, required int plannedMinute}) create;
-  final Future<bool> Function({required String code, required String myName, required int plannedMinute}) join;
+  final VoidCallback showList;
 }

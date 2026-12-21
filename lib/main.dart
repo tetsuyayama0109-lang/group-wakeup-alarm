@@ -14,6 +14,7 @@ import 'calls/live_talk.dart';
 import 'data/firestore_backend.dart';
 import 'firebase_options.dart';
 import 'push/push.dart';
+import 'screens/group_list_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/onboarding_screen.dart';
 import 'state/app_state.dart';
@@ -89,26 +90,26 @@ class _LiveAppState extends State<LiveApp> {
 
   /// 別のGoogleアカウントに入った：今の画面を閉じて、そのアカウントのグループから始め直す。
   void _onAccountChanged() {
-    final old = _state;
-    final oldCallKit = _callKit;
+    final close = _takeOpen();
     setState(() {
-      _state = null;
       _uid = null;
+      _hasGroups = false;
+      _addMode = null;
     });
-    oldCallKit?.dispose();
-    old?.calls?.dispose();
-    old?.live?.dispose();
-    old?.dispose();
+    close();
     _restore();
   }
 
   Future<void> _restore() async {
     try {
       final r = await FirestoreBackend.restore();
+      final b = r.backend;
+      // 前からの人：アラームをまだ一度も決めていなければ、最後に開いていたグループをオンにする
+      if (b != null) await FirestoreBackend.ensureAlarmGroup(r.uid, b.groupId);
       setState(() {
         _uid = r.uid;
         _error = null;
-        if (r.backend != null) _state = _live(r.backend!);
+        _hasGroups = b != null;
       });
       Push.register(r.uid);
       Push.refreshWeb(r.uid);
@@ -117,14 +118,20 @@ class _LiveAppState extends State<LiveApp> {
     }
   }
 
+  /// グループに入っているか（入っていれば、最初にグループの一覧を出す）。
+  bool _hasGroups = false;
+
+  /// 一覧から「グループを作る」「招待コードで入る」を開いた。
+  int? _addMode;
+
   CallKitBridge? _callKit;
 
   /// iPhoneのトランシーバー。アプリ全体で1つ。
   final _walkie = Walkie();
 
-  /// 本番の状態を作る。本物の通話と、iPhoneの着信画面、グループの切り替えもここでつなぐ。
+  /// 本番の状態を作る。本物の通話と、iPhoneの着信画面、一覧に戻る操作もここでつなぐ。
   AppState _live(FirestoreBackend b) {
-    final state = AppState.live(b, walkie: _walkie)..groups = _groupActions();
+    final state = AppState.live(b, walkie: _walkie)..groups = GroupActions(showList: _showList);
     final calls = CallService(FirebaseFirestore.instance, b.uid, b.groupId);
     state.calls = calls;
     state.live = LiveTalk(FirebaseFirestore.instance, b.uid, b.groupId);
@@ -133,95 +140,115 @@ class _LiveAppState extends State<LiveApp> {
     return state;
   }
 
-  /// グループを切り替える・増やす。今の状態は閉じて、新しいグループの状態を作り直す。
-  GroupActions _groupActions() => GroupActions(
-    list: () => FirestoreBackend.myGroups(_uid!),
-    switchTo: (id) async => _replace(await FirestoreBackend.open(_uid!, id)),
-    create: ({required groupName, required myName, required plannedMinute}) async => _replace(
-      await FirestoreBackend.createGroup(
-        uid: _uid!,
-        groupName: groupName,
-        myName: myName,
-        plannedMinute: plannedMinute,
-      ),
-    ),
-    join: ({required code, required myName, required plannedMinute}) async {
-      final b = await FirestoreBackend.joinGroup(uid: _uid!, code: code, myName: myName, plannedMinute: plannedMinute);
-      if (b == null) return false;
-      _replace(b);
-      return true;
-    },
-  );
+  /// グループを開く。前のグループの状態は閉じる。
+  void _enter(FirestoreBackend b) {
+    FirestoreBackend.ensureAlarmGroup(b.uid, b.groupId).catchError((Object _) {});
+    final close = _takeOpen();
+    setState(() {
+      _state = _live(b);
+      _hasGroups = true;
+      _addMode = null;
+    });
+    close();
+  }
 
-  void _replace(FirestoreBackend b) {
+  /// ホームを閉じて、グループの一覧に戻る。
+  void _showList() {
+    final close = _takeOpen();
+    setState(() {});
+    close();
+  }
+
+  /// 開いているグループを画面から外し、あとで閉じる関数を返す（画面を作り直してから閉じる）。
+  VoidCallback _takeOpen() {
     final old = _state;
     final oldCallKit = _callKit;
-    setState(() => _state = _live(b));
-    oldCallKit?.dispose();
-    old?.calls?.dispose();
-    old?.live?.dispose();
-    old?.dispose();
+    _state = null;
+    _callKit = null;
+    return () {
+      oldCallKit?.dispose();
+      old?.calls?.dispose();
+      old?.live?.dispose();
+      old?.dispose();
+    };
   }
 
   @override
   void dispose() {
     GoogleAuth.accountChanged.removeListener(_onAccountChanged);
-    _callKit?.dispose();
-    _state?.calls?.dispose();
-    _state?.live?.dispose();
-    _state?.dispose();
+    _takeOpen()();
     super.dispose();
+  }
+
+  Future<void> _create({required String groupName, required String myName, required int plannedMinute}) async {
+    _enter(
+      await FirestoreBackend.createGroup(uid: _uid!, groupName: groupName, myName: myName, plannedMinute: plannedMinute),
+    );
+  }
+
+  Future<bool> _join({required String code, required String myName, required int plannedMinute}) async {
+    final b = await FirestoreBackend.joinGroup(uid: _uid!, code: code, myName: myName, plannedMinute: plannedMinute);
+    if (b == null) return false;
+    _enter(b);
+    return true;
   }
 
   @override
   Widget build(BuildContext context) {
     final state = _state;
-    // グループを切り替えたら、画面ごと作り直す（前のグループの画面を残さない）
+    // グループを開いたら、画面ごと作り直す（前のグループの画面を残さない）
     if (state != null) return GroupWakeupApp(key: ObjectKey(state), state: state);
+    final uid = _uid;
+    final add = _addMode;
+    final Widget home;
+    if (_error != null) {
+      home = Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('サーバーにつながりませんでした'),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: _restore, child: const Text('もう一度試す')),
+            ],
+          ),
+        ),
+      );
+    } else if (uid == null) {
+      home = const Scaffold(body: Center(child: CircularProgressIndicator()));
+    } else if (_hasGroups && add != null) {
+      // 一覧から開いた「グループを作る」「招待コードで入る」
+      home = PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) setState(() => _addMode = null);
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(add == 1 ? '招待コードで入る' : 'グループを作る'),
+            leading: BackButton(onPressed: () => setState(() => _addMode = null)),
+          ),
+          body: OnboardingScreen(onCreate: _create, onJoin: _join, startWithJoin: add == 1),
+        ),
+      );
+    } else if (_hasGroups) {
+      home = GroupListScreen(
+        load: () => FirestoreBackend.groupSummaries(uid),
+        onOpen: (id) async => _enter(await FirestoreBackend.open(uid, id)),
+        onAlarm: (id) => FirestoreBackend.setAlarmGroupFor(uid, id),
+        onCreate: () => setState(() => _addMode = 0),
+        onJoin: () => setState(() => _addMode = 1),
+      );
+    } else {
+      home = OnboardingScreen(onGoogle: GoogleAuth.signIn, onCreate: _create, onJoin: _join);
+    }
     return MaterialApp(
       title: 'WAKE',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       locale: const Locale('ja'),
       builder: (context, child) => GlowBackground(child: child!),
-      home: _error != null
-          ? Scaffold(
-              body: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('サーバーにつながりませんでした'),
-                    const SizedBox(height: 12),
-                    FilledButton(onPressed: _restore, child: const Text('もう一度試す')),
-                  ],
-                ),
-              ),
-            )
-          : _uid == null
-          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-          : OnboardingScreen(
-              onGoogle: GoogleAuth.signIn,
-              onCreate: ({required groupName, required myName, required plannedMinute}) async {
-                final b = await FirestoreBackend.createGroup(
-                  uid: _uid!,
-                  groupName: groupName,
-                  myName: myName,
-                  plannedMinute: plannedMinute,
-                );
-                setState(() => _state = _live(b));
-              },
-              onJoin: ({required code, required myName, required plannedMinute}) async {
-                final b = await FirestoreBackend.joinGroup(
-                  uid: _uid!,
-                  code: code,
-                  myName: myName,
-                  plannedMinute: plannedMinute,
-                );
-                if (b == null) return false;
-                setState(() => _state = _live(b));
-                return true;
-              },
-            ),
+      home: home,
     );
   }
 }

@@ -45,6 +45,16 @@ int wavSeconds(Uint8List wav) {
   return ((wav.length - 44) / (rate * 2)).ceil();
 }
 
+/// WAVの長さ（ミリ秒まで）。読めない形なら0。
+Duration wavDuration(Uint8List wav) {
+  if (wav.length <= 44) return Duration.zero;
+  final h = ByteData.sublistView(wav, 0, 44);
+  final rate = h.getUint32(24, Endian.little);
+  final blockAlign = h.getUint16(32, Endian.little);
+  if (rate == 0 || blockAlign == 0) return Duration.zero;
+  return Duration(microseconds: ((wav.length - 44) / blockAlign / rate * 1e6).round());
+}
+
 /// 16bit・モノラルのPCMにWAVの見出しを付ける。
 Uint8List wavFromPcm16(Uint8List pcm, {int sampleRate = voiceSampleRate}) {
   final header = ByteData(44);
