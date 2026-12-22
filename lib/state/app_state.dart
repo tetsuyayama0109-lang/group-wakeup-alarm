@@ -406,13 +406,12 @@ class AppState extends ChangeNotifier {
 
   void _onMembers(List<RemoteMember> remote) {
     _lastRemote = remote;
-    final today = DateTime(now.year, now.month, now.day);
     members
       ..clear()
       ..addAll([
         for (final r in remote)
           () {
-            final woke = r.wokeAt != null && !r.wokeAt!.isBefore(today) ? r.wokeAt! : null;
+            final woke = wokeThisMorning(r.wokeAt, now, r.plannedMinute) ? r.wokeAt! : null;
             final wokeMinute = woke == null ? null : woke.hour * 60 + woke.minute;
             if (r.id == myId) {
               _remoteMyName = r.name;

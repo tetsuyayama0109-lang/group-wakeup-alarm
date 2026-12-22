@@ -175,6 +175,26 @@ void main() {
     expect(s.inviteCode, 'ABC234');
   });
 
+  test('夜や夜中に押した「起きた！」は、次の朝には残らない', () async {
+    final b = FakeBackend();
+    final s = AppState.live(b, now: DateTime(2026, 12, 21, 6, 30), voice: FakeVoiceIO());
+    b.membersCtrl.add([
+      const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 420),
+      RemoteMember(id: 'u2', name: 'さき', plannedMinute: 420, wokeAt: DateTime(2026, 12, 20, 23, 30)), // 前の夜
+      RemoteMember(id: 'u3', name: 'けん', plannedMinute: 420, wokeAt: DateTime(2026, 12, 21, 1, 10)), // 夜中
+      RemoteMember(id: 'u4', name: 'みお', plannedMinute: 420, wokeAt: DateTime(2026, 12, 21, 6, 5)), // 今朝
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.member('u2').status, WakeStatus.beforeAlarm);
+    expect(s.member('u3').status, WakeStatus.beforeAlarm);
+    expect(s.member('u4').status, WakeStatus.awake);
+    // 朝に、もう一度「起きた！」を押せる
+    s.wakeUp();
+    expect(s.me.status, WakeStatus.awake);
+    expect(morningStart(DateTime(2026, 12, 21, 1, 10), 420), DateTime(2026, 12, 20, 3));
+    expect(morningStart(DateTime(2026, 12, 21, 6, 30), 420), DateTime(2026, 12, 21, 3));
+  });
+
   test('起きた・チャット・声を送る操作はサーバーに送られる', () async {
     final (b, s) = await setup();
     s.wakeUp();
