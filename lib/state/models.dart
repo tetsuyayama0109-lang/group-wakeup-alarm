@@ -9,6 +9,22 @@ enum WakeStatus { awake, sleeping, beforeAlarm, noRecord }
 /// 起きる時刻を過ぎてから、この分数のあいだだけ「寝坊中」と出す。過ぎたら「今日は記録なし」。
 const lateWindowMinutes = 180;
 
+/// 1回の「朝」は、起きる時刻の4時間前から始まる（次の日の同じ時刻まで）。
+/// 夜や夜中に押した「起きた！」は、次の朝には残らない。
+const morningStartsHoursBefore = 4;
+
+/// [now] がふくまれる「朝」の始まり。
+DateTime morningStart(DateTime now, int plannedMinute) {
+  var s = DateTime(now.year, now.month, now.day, plannedMinute ~/ 60, plannedMinute % 60)
+      .subtract(const Duration(hours: morningStartsHoursBefore));
+  if (s.isAfter(now)) s = s.subtract(const Duration(days: 1));
+  return s;
+}
+
+/// [wokeAt] の「起きた！」が、今の朝の分か。
+bool wokeThisMorning(DateTime? wokeAt, DateTime now, int plannedMinute) =>
+    wokeAt != null && !wokeAt.isBefore(morningStart(now, plannedMinute));
+
 /// まだ起きていない人の状態。
 WakeStatus notAwakeStatus(int nowMinute, int plannedMinute) {
   if (nowMinute < plannedMinute) return WakeStatus.beforeAlarm;
@@ -76,7 +92,7 @@ enum ChatKind { text, voice, system }
 
 /// グループチャットの1件。
 class ChatMessage {
-  ChatMessage({required this.kind, required this.text, this.from, this.minute});
+  ChatMessage({required this.kind, required this.text, this.from, this.minute, this.audio});
 
   final ChatKind kind;
   final String text;
@@ -84,6 +100,9 @@ class ChatMessage {
   /// 送った人のメンバーID。システムメッセージは null。
   final String? from;
   final int? minute;
+
+  /// 声のメッセージの録音（WAV）。以前の、録音のない「声」は null。
+  final Uint8List? audio;
 }
 
 /// 「せかいの朝クラブ」（同じ時間帯に起きる人のオープンチャット）の投稿。

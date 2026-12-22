@@ -185,6 +185,7 @@ class FirestoreBackend implements GroupBackend {
                 kind: ChatKind.values.byName(d['kind'] as String),
                 text: d['text'] as String,
                 from: d.data()['from'] as String?,
+                audio: (d.data()['audio'] as Blob?)?.bytes,
                 minute: at.hour * 60 + at.minute,
               );
             }(),
@@ -345,7 +346,6 @@ class FirestoreBackend implements GroupBackend {
     // 入った順（groupIds の順）。並びが開くたびに変わらないように
     final ids = <String>{...((user['groupIds'] as List?)?.cast<String>() ?? const []), ?user['groupId'] as String?};
     final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
     Future<GroupSummary?> one(String id) async {
       try {
         final g = await db.collection('groups').doc(id).get();
@@ -355,7 +355,7 @@ class FirestoreBackend implements GroupBackend {
         int? mine;
         for (final m in members.docs) {
           final at = (m.data()['wokeAt'] as Timestamp?)?.toDate();
-          if (at != null && !at.isBefore(today)) woke++;
+          if (wokeThisMorning(at, now, m.data()['plannedMinute'] as int? ?? 420)) woke++;
           if (m.id == uid) mine = m.data()['plannedMinute'] as int?;
         }
         return GroupSummary(
@@ -375,10 +375,11 @@ class FirestoreBackend implements GroupBackend {
   }
 
   @override
-  Future<void> addMessage(ChatKind kind, String text) => _group.collection('messages').add({
+  Future<void> addMessage(ChatKind kind, String text, {Uint8List? audio}) => _group.collection('messages').add({
     'kind': kind.name,
     'text': text,
     'from': uid,
+    'audio': ?(audio == null ? null : Blob(audio)),
     'createdAt': FieldValue.serverTimestamp(),
   });
 

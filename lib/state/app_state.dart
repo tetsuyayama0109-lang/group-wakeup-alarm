@@ -406,13 +406,12 @@ class AppState extends ChangeNotifier {
 
   void _onMembers(List<RemoteMember> remote) {
     _lastRemote = remote;
-    final today = DateTime(now.year, now.month, now.day);
     members
       ..clear()
       ..addAll([
         for (final r in remote)
           () {
-            final woke = r.wokeAt != null && !r.wokeAt!.isBefore(today) ? r.wokeAt! : null;
+            final woke = wokeThisMorning(r.wokeAt, now, r.plannedMinute) ? r.wokeAt! : null;
             final wokeMinute = woke == null ? null : woke.hour * 60 + woke.minute;
             if (r.id == myId) {
               _remoteMyName = r.name;
@@ -1067,14 +1066,30 @@ class AppState extends ChangeNotifier {
     _addMessage(ChatKind.text, t);
   }
 
-  void sendChatVoice({int seconds = 5}) => _addMessage(ChatKind.voice, '0:${seconds.toString().padLeft(2, '0')}');
+  /// 録音した声をチャットに送る。送れなければ、画面に出す一言を返す。
+  Future<String?> sendChatVoice({required Uint8List audio, required int seconds}) async {
+    final text = '0:${seconds.toString().padLeft(2, '0')}';
+    final b = backend;
+    if (b == null) {
+      _addMessage(ChatKind.voice, text, audio: audio);
+      return null;
+    }
+    try {
+      await b.addMessage(ChatKind.voice, text, audio: audio);
+      return null;
+    } catch (_) {
+      return '声を送れませんでした。通信を確かめて、もう一度お試しください';
+    }
+  }
 
   /// デモでは手元に足し、同期中はサーバーに送る（届いたものが一覧に反映される）。
-  void _addMessage(ChatKind kind, String text) {
+  void _addMessage(ChatKind kind, String text, {Uint8List? audio}) {
     if (backend == null) {
-      chat.add(ChatMessage(kind: kind, from: kind == ChatKind.system ? null : myId, text: text, minute: nowMinute));
+      chat.add(
+        ChatMessage(kind: kind, from: kind == ChatKind.system ? null : myId, text: text, minute: nowMinute, audio: audio),
+      );
     } else {
-      _send((b) => b.addMessage(kind, text));
+      _send((b) => b.addMessage(kind, text, audio: audio));
     }
     notifyListeners();
   }

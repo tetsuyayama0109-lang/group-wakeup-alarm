@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../state/app_state.dart';
 import '../state/models.dart';
 import '../theme.dart';
+import '../widgets/common.dart';
+import '../widgets/recorder.dart';
 
 /// グループチャット。
 class ChatScreen extends StatefulWidget {
@@ -107,7 +109,12 @@ class _ChatScreenState extends State<ChatScreen> {
                 children: [
                   IconButton(
                     tooltip: '声を送る',
-                    onPressed: () => state.sendChatVoice(),
+                    onPressed: () => showModalBottomSheet<void>(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: AppColors.sheet,
+                      builder: (_) => AppScope(state: state, child: const _ChatVoiceSheet()),
+                    ),
                     icon: const Icon(Icons.mic_none, color: AppColors.accent),
                     style: IconButton.styleFrom(backgroundColor: AppColors.avatar, minimumSize: const Size(44, 44)),
                   ),
@@ -171,16 +178,30 @@ class _Bubble extends StatelessWidget {
     final mine = message.from == state.myId;
     final bg = mine ? AppColors.accent : const Color(0x14FFFFFF);
     final fg = mine ? AppColors.onAccent : AppColors.text;
+    final audio = message.audio;
     final body = message.kind == ChatKind.voice
-        ? Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.play_arrow, size: 16, color: fg),
-              const SizedBox(width: 6),
-              Icon(Icons.graphic_eq, size: 20, color: fg),
-              const SizedBox(width: 6),
-              Text('声 ${message.text}', style: TextStyle(color: fg, fontSize: 12)),
-            ],
+        ? Semantics(
+            button: audio != null,
+            label: audio != null ? '声のメッセージを聞く' : null,
+            child: InkWell(
+              onTap: audio == null ? null : () => state.voice.play(audio),
+              borderRadius: BorderRadius.circular(12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (audio != null) ...[
+                    Icon(Icons.play_circle_fill, size: 26, color: fg),
+                    const SizedBox(width: 6),
+                  ],
+                  Icon(Icons.graphic_eq, size: 20, color: fg),
+                  const SizedBox(width: 6),
+                  Text(
+                    audio != null ? '声 ${message.text}' : '声 ${message.text}（録音なし）',
+                    style: TextStyle(color: fg, fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
           )
         : Text(message.text, style: TextStyle(color: fg, fontSize: 14, height: 1.5));
     final time = message.minute == null ? '' : formatMinute(message.minute!);
@@ -213,6 +234,80 @@ class _Bubble extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// チャットに声を送る：録音して、聞いてみて、送る。
+class _ChatVoiceSheet extends StatefulWidget {
+  const _ChatVoiceSheet();
+
+  @override
+  State<_ChatVoiceSheet> createState() => _ChatVoiceSheetState();
+}
+
+class _ChatVoiceSheetState extends State<_ChatVoiceSheet> {
+  late final RecorderController _rec = RecorderController(AppScope.of(context).voice);
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _rec.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    return ListenableBuilder(
+      listenable: _rec,
+      builder: (context, _) {
+        final audio = _rec.audio;
+        final done = _rec.phase == RecorderPhase.done && audio != null;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('チャットに声を送る', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 4),
+                const Text('30秒まで。グループのみんなが聞けます。', style: TextStyle(color: AppColors.muted, fontSize: 13)),
+                const SizedBox(height: 20),
+                Center(child: VoiceRecorder(size: 110, controller: _rec)),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    OutlinedButton(onPressed: done ? _rec.reset : null, child: const Text('録り直す')),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: done && !_sending
+                            ? () async {
+                                setState(() => _sending = true);
+                                final err = await state.sendChatVoice(audio: audio!, seconds: _rec.seconds);
+                                if (!context.mounted) return;
+                                if (err != null) {
+                                  // 送れなかったときは閉じずに、もう一度送れるようにする
+                                  setState(() => _sending = false);
+                                  showToast(context, err);
+                                  return;
+                                }
+                                Navigator.of(context).pop();
+                                showToast(context, '声を送りました');
+                              }
+                            : null,
+                        child: Text(_sending ? '送っています…' : '送る'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
