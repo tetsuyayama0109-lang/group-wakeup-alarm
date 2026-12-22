@@ -186,7 +186,7 @@ void main() {
   test('チャットの声は、録音をつけて送る（見た目だけの「声」は送らない）', () async {
     final (b, s) = await setup();
     final wav = wavFromPcm16(Uint8List(22050 * 3));
-    s.sendChatVoice(audio: wav, seconds: 3);
+    expect(await s.sendChatVoice(audio: wav, seconds: 3), isNull);
     await Future<void>.delayed(Duration.zero);
     expect(b.calls.last, 'msg voice 0:03 audio${wav.length}');
   });

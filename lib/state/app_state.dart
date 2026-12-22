@@ -1067,9 +1067,21 @@ class AppState extends ChangeNotifier {
     _addMessage(ChatKind.text, t);
   }
 
-  /// 録音した声をチャットに送る。
-  void sendChatVoice({required Uint8List audio, required int seconds}) =>
-      _addMessage(ChatKind.voice, '0:${seconds.toString().padLeft(2, '0')}', audio: audio);
+  /// 録音した声をチャットに送る。送れなければ、画面に出す一言を返す。
+  Future<String?> sendChatVoice({required Uint8List audio, required int seconds}) async {
+    final text = '0:${seconds.toString().padLeft(2, '0')}';
+    final b = backend;
+    if (b == null) {
+      _addMessage(ChatKind.voice, text, audio: audio);
+      return null;
+    }
+    try {
+      await b.addMessage(ChatKind.voice, text, audio: audio);
+      return null;
+    } catch (_) {
+      return '声を送れませんでした。通信を確かめて、もう一度お試しください';
+    }
+  }
 
   /// デモでは手元に足し、同期中はサーバーに送る（届いたものが一覧に反映される）。
   void _addMessage(ChatKind kind, String text, {Uint8List? audio}) {

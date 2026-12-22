@@ -248,6 +248,7 @@ class _ChatVoiceSheet extends StatefulWidget {
 
 class _ChatVoiceSheetState extends State<_ChatVoiceSheet> {
   late final RecorderController _rec = RecorderController(AppScope.of(context).voice);
+  bool _sending = false;
 
   @override
   void dispose() {
@@ -282,14 +283,22 @@ class _ChatVoiceSheetState extends State<_ChatVoiceSheet> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: FilledButton(
-                        onPressed: done
-                            ? () {
-                                state.sendChatVoice(audio: audio!, seconds: _rec.seconds);
+                        onPressed: done && !_sending
+                            ? () async {
+                                setState(() => _sending = true);
+                                final err = await state.sendChatVoice(audio: audio!, seconds: _rec.seconds);
+                                if (!context.mounted) return;
+                                if (err != null) {
+                                  // 送れなかったときは閉じずに、もう一度送れるようにする
+                                  setState(() => _sending = false);
+                                  showToast(context, err);
+                                  return;
+                                }
                                 Navigator.of(context).pop();
                                 showToast(context, '声を送りました');
                               }
                             : null,
-                        child: const Text('送る'),
+                        child: Text(_sending ? '送っています…' : '送る'),
                       ),
                     ),
                   ],
