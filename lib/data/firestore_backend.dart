@@ -185,6 +185,7 @@ class FirestoreBackend implements GroupBackend {
                 kind: ChatKind.values.byName(d['kind'] as String),
                 text: d['text'] as String,
                 from: d.data()['from'] as String?,
+                audio: (d.data()['audio'] as Blob?)?.bytes,
                 minute: at.hour * 60 + at.minute,
               );
             }(),
@@ -375,10 +376,11 @@ class FirestoreBackend implements GroupBackend {
   }
 
   @override
-  Future<void> addMessage(ChatKind kind, String text) => _group.collection('messages').add({
+  Future<void> addMessage(ChatKind kind, String text, {Uint8List? audio}) => _group.collection('messages').add({
     'kind': kind.name,
     'text': text,
     'from': uid,
+    'audio': ?(audio == null ? null : Blob(audio)),
     'createdAt': FieldValue.serverTimestamp(),
   });
 

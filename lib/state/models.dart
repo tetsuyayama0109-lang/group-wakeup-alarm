@@ -76,7 +76,7 @@ enum ChatKind { text, voice, system }
 
 /// グループチャットの1件。
 class ChatMessage {
-  ChatMessage({required this.kind, required this.text, this.from, this.minute});
+  ChatMessage({required this.kind, required this.text, this.from, this.minute, this.audio});
 
   final ChatKind kind;
   final String text;
@@ -84,6 +84,9 @@ class ChatMessage {
   /// 送った人のメンバーID。システムメッセージは null。
   final String? from;
   final int? minute;
+
+  /// 声のメッセージの録音（WAV）。以前の、録音のない「声」は null。
+  final Uint8List? audio;
 }
 
 /// 「せかいの朝クラブ」（同じ時間帯に起きる人のオープンチャット）の投稿。

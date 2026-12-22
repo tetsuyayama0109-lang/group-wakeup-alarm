@@ -122,10 +122,13 @@ service cloud.firestore {
         allow read: if isMember(groupId);
         allow create: if isMember(groupId)
           && request.resource.data.from == request.auth.uid
-          && request.resource.data.keys().hasOnly(['kind', 'text', 'from', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['kind', 'text', 'from', 'audio', 'createdAt'])
           && request.resource.data.kind in ['text', 'voice', 'system']
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 500
+          // 声のメッセージだけ録音（WAV・30秒・約66万バイトまで）をつけられる
+          && (!('audio' in request.resource.data) || (request.resource.data.kind == 'voice'
+              && request.resource.data.audio is bytes && request.resource.data.audio.size() <= 700000))
           && request.resource.data.createdAt == request.time;
         allow update, delete: if false;
       }

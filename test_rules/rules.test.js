@@ -85,6 +85,17 @@ test('チャットはメンバーが自分の名前でだけ送れて、消せ�
   await assertFails(setDoc(doc(db('bob'), ref.path), { ...msg('bob'), text: '改ざん' }));
 });
 
+test('チャットの声のメッセージは録音をつけて送れる（文字のメッセージや大きすぎる録音はだめ）', async () => {
+  await createGroup('alice');
+  await join('bob');
+  const voice = (audio, kind = 'voice') => ({ kind, text: '0:03', from: 'bob', audio, createdAt: serverTimestamp() });
+  const col = collection(db('bob'), 'groups/g1/messages');
+  await assertSucceeds(addDoc(col, voice(Bytes.fromUint8Array(new Uint8Array(1000)))));
+  await assertFails(addDoc(col, voice(Bytes.fromUint8Array(new Uint8Array(1000)), 'text')));
+  await assertFails(addDoc(col, voice(Bytes.fromUint8Array(new Uint8Array(700001)))));
+  await assertFails(addDoc(col, voice('録音ではない文字')));
+});
+
 test('他人のユーザー情報は読めない', async () => {
   await createGroup('alice');
   await assertFails(getDoc(doc(db('bob'), 'users', 'alice')));
