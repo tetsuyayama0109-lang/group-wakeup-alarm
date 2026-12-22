@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../platform/web_audio.dart';
+import 'ice_config.dart';
+import 'voice_quality.dart';
 
 /// リアルタイムのトランシーバー。
 ///
@@ -33,14 +35,6 @@ class LiveTalk {
 
   CollectionReference<Map<String, dynamic>> get _live => _db.collection('groups').doc(groupId).collection('live');
 
-  static const _config = {
-    'iceServers': [
-      {
-        'urls': ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'],
-      },
-    ],
-  };
-
   StreamSubscription<dynamic>? _incomingSub;
 
   // ---- 話す側 ----
@@ -53,7 +47,7 @@ class LiveTalk {
     await stop();
     try {
       beginWebRecording();
-      _mic = await navigator.mediaDevices.getUserMedia({'audio': true, 'video': false});
+      _mic = await navigator.mediaDevices.getUserMedia(clearMicConstraints);
     } catch (_) {
       return; // マイクが使えなければ、録音だけで届ける
     }
@@ -66,7 +60,7 @@ class LiveTalk {
     final mic = _mic;
     if (mic == null) return;
     final doc = _live.doc();
-    final pc = await createPeerConnection(_config);
+    final pc = await createPeerConnection(await IceConfig.get());
     final s = _Session(doc, pc);
     _out[peer] = s;
     for (final t in mic.getAudioTracks()) {
@@ -78,7 +72,7 @@ class LiveTalk {
       }
     };
     _sendCandidates(s, caller: true);
-    final offer = await pc.createOffer({'offerToReceiveAudio': false});
+    final offer = _clear(await pc.createOffer({'offerToReceiveAudio': false}));
     await pc.setLocalDescription(offer);
     await doc.set({
       'from': uid,
@@ -156,7 +150,7 @@ class LiveTalk {
 
   Future<void> _answer(QueryDocumentSnapshot<Map<String, dynamic>> d) async {
     final from = d['from'] as String;
-    final pc = await createPeerConnection(_config);
+    final pc = await createPeerConnection(await IceConfig.get());
     final s = _Session(d.reference, pc, from: from);
     _in[d.id] = s;
     // 聞くだけ（自分のマイクは使わない）
@@ -192,7 +186,7 @@ class LiveTalk {
     _sendCandidates(s, caller: false);
     final offer = d['offer'] as Map<String, dynamic>;
     await pc.setRemoteDescription(RTCSessionDescription(offer['sdp'] as String?, offer['type'] as String?));
-    final answer = await pc.createAnswer({'offerToReceiveAudio': true});
+    final answer = _clear(await pc.createAnswer({'offerToReceiveAudio': true}));
     await pc.setLocalDescription(answer);
     await d.reference.update({
       'status': 'answered',
@@ -279,3 +273,7 @@ class _Session {
     await pc.close();
   }
 }
+
+/// 声の音質の希望を書き足した説明書きにする。
+RTCSessionDescription _clear(RTCSessionDescription d) =>
+    RTCSessionDescription(d.sdp == null ? null : tuneOpus(d.sdp!), d.type);

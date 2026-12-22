@@ -84,6 +84,9 @@ abstract class GroupBackend {
   Future<void> addMessage(ChatKind kind, String text, {Uint8List? audio});
   Future<void> addVoiceTo(String memberId);
 
+  /// 「ご意見・こまったこと」を作った人に送る。
+  Future<void> sendFeedback(String text);
+
   /// グループのライブラリ（みんなの録音）。
   Stream<List<VoiceClip>> clips();
 
@@ -92,6 +95,12 @@ abstract class GroupBackend {
 
   /// 今日自分あてに届いた声の録音ID。新しい順。
   Stream<List<RemoteVoice>> voicesToMe();
+
+  /// 自分が送った声（今日の分）。相手が聞いたかを見る。
+  Stream<List<RemoteVoice>> voicesFromMe();
+
+  /// 届いた声を聞いた、と送った人に知らせる。
+  Future<void> markVoiceHeard(String voiceId);
 
   /// 録音をライブラリに保存し、そのIDを返す。
   Future<String> addClip(String title, int seconds, Uint8List audio);
@@ -208,9 +217,14 @@ class Talk {
 }
 
 class RemoteVoice {
-  const RemoteVoice({required this.from, required this.clipId, required this.at});
+  const RemoteVoice({this.id = '', required this.from, this.to = '', required this.clipId, required this.at, this.heardAt});
 
+  final String id;
   final String from;
+  final String to;
   final String clipId;
   final DateTime at;
+
+  /// 受け取った人が聞いた時刻。まだなら null。
+  final DateTime? heardAt;
 }

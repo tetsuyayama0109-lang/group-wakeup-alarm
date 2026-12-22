@@ -4,6 +4,7 @@ import '../data/group_backend.dart';
 import '../state/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/feedback_sheet.dart';
 
 /// アプリを開いて最初に出す、入っているグループの一覧。
 /// グループを選ぶと、そのグループのホームに入る。アラームのオン・オフもここで決められる（オンは1つだけ）。
@@ -15,6 +16,7 @@ class GroupListScreen extends StatefulWidget {
     required this.onAlarm,
     required this.onCreate,
     required this.onJoin,
+    this.onFeedback,
   });
 
   /// 一覧と自分の設定を読み込む。
@@ -29,6 +31,9 @@ class GroupListScreen extends StatefulWidget {
   /// 「グループを作る」「招待コードで入る」を押した。
   final VoidCallback onCreate;
   final VoidCallback onJoin;
+
+  /// 「ご意見・こまったこと」を送る。送れなければ、画面に出す一言を返す。
+  final Future<String?> Function(String text)? onFeedback;
 
   @override
   State<GroupListScreen> createState() => _GroupListScreenState();
@@ -150,6 +155,10 @@ class _GroupListScreenState extends State<GroupListScreen> {
                 icon: const Icon(Icons.person_add_alt_1),
                 label: const Text('招待コードで入る'),
               ),
+              if (widget.onFeedback != null) ...[
+                const SizedBox(height: 16),
+                Center(child: FeedbackButton(send: widget.onFeedback!)),
+              ],
             ],
           ),
         ),

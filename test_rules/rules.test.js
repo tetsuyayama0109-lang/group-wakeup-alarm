@@ -92,8 +92,26 @@ test('チャットの声のメッセージは録音をつけて送れる（文�
   const col = collection(db('bob'), 'groups/g1/messages');
   await assertSucceeds(addDoc(col, voice(Bytes.fromUint8Array(new Uint8Array(1000)))));
   await assertFails(addDoc(col, voice(Bytes.fromUint8Array(new Uint8Array(1000)), 'text')));
-  await assertFails(addDoc(col, voice(Bytes.fromUint8Array(new Uint8Array(700001)))));
+  await assertFails(addDoc(col, voice(Bytes.fromUint8Array(new Uint8Array(1000001)))));
   await assertFails(addDoc(col, voice('録音ではない文字')));
+});
+
+test('ご意見は自分の名前でだけ送れて、だれも読めない', async () => {
+  const fb = (from, text = 'アラームが小さい') => ({ from, text, platform: 'web', createdAt: serverTimestamp() });
+  const ref = await assertSucceeds(addDoc(collection(db('bob'), 'feedback'), fb('bob')));
+  await assertFails(addDoc(collection(db('bob'), 'feedback'), fb('alice')));
+  await assertFails(addDoc(collection(db('bob'), 'feedback'), fb('bob', '')));
+  await assertFails(addDoc(collection(db('bob'), 'feedback'), fb('bob', 'あ'.repeat(1001))));
+  await assertFails(addDoc(collection(env.unauthenticatedContext().firestore(), 'feedback'), fb('bob')));
+  await assertFails(getDoc(doc(db('bob'), ref.path)));
+});
+
+test('つなぐための設定はログインした人が読めるだけで、書けない', async () => {
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'config/ice'), { servers: [] }));
+  await assertSucceeds(getDoc(doc(db('bob'), 'config/ice')));
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'config/ice')));
+  await assertFails(setDoc(doc(db('bob'), 'config/ice'), { servers: [] }));
+  await assertFails(getDoc(doc(db('bob'), 'config/other')));
 });
 
 test('他人のユーザー情報は読めない', async () => {
@@ -131,6 +149,11 @@ test('声はグループの録音をメンバーに送れる。目覚まし音�
   await assertSucceeds(setDoc(doc(db('bob'), 'groups/g1/voices/v8'), voice('bob', 'alice', 'c1')));
   await join('carol');
   await assertFails(deleteDoc(doc(db('carol'), 'groups/g1/voices/v9')));
+  // 「聞いた」は受け取った人だけが、その時刻だけを書ける
+  await assertFails(updateDoc(doc(db('bob'), 'groups/g1/voices/v9'), { heardAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db('carol'), 'groups/g1/voices/v9'), { heardAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db('alice'), 'groups/g1/voices/v9'), { heardAt: serverTimestamp(), clipId: 'c2' }));
+  await assertSucceeds(updateDoc(doc(db('alice'), 'groups/g1/voices/v9'), { heardAt: serverTimestamp() }));
   await assertSucceeds(deleteDoc(doc(db('alice'), 'groups/g1/voices/v9')));
   await assertSucceeds(deleteDoc(doc(db('bob'), 'groups/g1/voices/v8')));
   await assertSucceeds(updateDoc(doc(db('alice'), 'groups', 'g1'), { groupClipId: 'c1' }));

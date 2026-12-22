@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 
 import '../state/models.dart';
 import 'group_backend.dart';
@@ -388,6 +389,19 @@ class FirestoreBackend implements GroupBackend {
       _group.collection('members').doc(memberId).update({'voicesReceived': FieldValue.increment(1)});
 
   @override
+  Future<void> sendFeedback(String text) => sendFeedbackFor(uid, text, groupId: groupId);
+
+  /// 「ご意見・こまったこと」を feedback に残す。作った人だけが Firebase の画面で読む。
+  static Future<void> sendFeedbackFor(String uid, String text, {String? groupId}) =>
+      FirebaseFirestore.instance.collection('feedback').add({
+        'from': uid,
+        'text': text,
+        'groupId': ?groupId,
+        'platform': kIsWeb ? 'web' : defaultTargetPlatform.name,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+  @override
   Stream<List<VoiceClip>> clips() => _group
       .collection('clips')
       .orderBy('createdAt')
@@ -411,20 +425,33 @@ class FirestoreBackend implements GroupBackend {
   Stream<String?> groupClipId() => _group.snapshots().map((d) => d.data()?['groupClipId'] as String?);
 
   @override
-  Stream<List<RemoteVoice>> voicesToMe() =>
-      _group.collection('voices').where('to', isEqualTo: uid).snapshots().map((snap) {
+  Stream<List<RemoteVoice>> voicesToMe() => _voices('to');
+
+  @override
+  Stream<List<RemoteVoice>> voicesFromMe() => _voices('from');
+
+  /// 自分あて（to）か、自分が送った（from）今日の声。新しい順。
+  Stream<List<RemoteVoice>> _voices(String field) =>
+      _group.collection('voices').where(field, isEqualTo: uid).snapshots().map((snap) {
         final now = DateTime.now();
         final today = DateTime(now.year, now.month, now.day);
         final list = [
           for (final d in snap.docs)
             RemoteVoice(
+              id: d.id,
               from: d['from'] as String,
+              to: d['to'] as String,
               clipId: d['clipId'] as String,
               at: (d.data()['createdAt'] as Timestamp?)?.toDate() ?? now,
+              heardAt: (d.data()['heardAt'] as Timestamp?)?.toDate(),
             ),
         ]..removeWhere((v) => v.at.isBefore(today));
         return list..sort((a, b) => b.at.compareTo(a.at));
       });
+
+  @override
+  Future<void> markVoiceHeard(String voiceId) =>
+      _group.collection('voices').doc(voiceId).update({'heardAt': FieldValue.serverTimestamp()});
 
   @override
   Future<String> addClip(String title, int seconds, Uint8List audio) async {

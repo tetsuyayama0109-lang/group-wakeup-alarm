@@ -90,6 +90,12 @@ class AppState extends ChangeNotifier {
       }),
     );
     _subs.add(
+      server.voicesFromMe().listen((v) {
+        _voicesFromMe = v;
+        notifyListeners();
+      }),
+    );
+    _subs.add(
       server.voicesToMe().listen((v) {
         // 「あと5分」で待っている間に新しい声が届いたら、待たずにすぐその声で鳴らす
         final before = {for (final x in _voicesToMe) '${x.from}|${x.clipId}'};
@@ -246,10 +252,11 @@ class AppState extends ChangeNotifier {
       // アラームが鳴っている最中・「あと5分」で待っている間は、アラーム画面で1回流してから元の音に戻す
       final snoozing = _snoozeAt != null;
       if (alarmRinging || snoozing) {
-        _ringVoice = (clip: c, from: members.where((m) => m.id == v.from).firstOrNull);
+        _ringVoice = (clip: c, from: members.where((m) => m.id == v.from).firstOrNull, voiceId: v.id);
         continue;
       }
       _enqueue(c.audio!, talk: false);
+      markVoiceHeard(v.id);
       _incomingVoice.add(v.from);
     }
     // 最初の一覧（開いたときにすでにあった声）は流さない。録音の読み込みを待ってから「読み込み済み」にする
@@ -318,6 +325,7 @@ class AppState extends ChangeNotifier {
   Timer? _ticker;
   List<RemoteMember>? _lastRemote;
   List<RemoteVoice> _voicesToMe = const [];
+  List<RemoteVoice> _voicesFromMe = const [];
   List<WakeLog> _wakeLogs = const [];
 
   DateTime? _fixedNow;
@@ -853,22 +861,38 @@ class AppState extends ChangeNotifier {
     backend?.cleanupOld(keepVoicesFor).catchError((Object _) {});
   }
 
-  List<({VoiceClip clip, Member? from, DateTime at})> get voicesForMe => [
+  List<({VoiceClip clip, Member? from, DateTime at, String id})> get voicesForMe => [
     for (final v in _voicesToMe)
       if (now.difference(v.at) < keepVoicesFor)
         if (clips.where((c) => c.id == v.clipId).firstOrNull case final c?)
-          (clip: c, from: members.where((m) => m.id == v.from).firstOrNull, at: v.at),
+          (clip: c, from: members.where((m) => m.id == v.from).firstOrNull, at: v.at, id: v.id),
   ];
+
+  /// 届いた声を聞いた、と送った人に知らせる（1つの声につき1回だけ）。
+  void markVoiceHeard(String voiceId) {
+    if (backend == null || voiceId.isEmpty || !_markedHeard.add(voiceId)) return;
+    final v = _voicesToMe.where((x) => x.id == voiceId).firstOrNull;
+    if (v != null && v.heardAt != null) return;
+    _send((b) => b.markVoiceHeard(voiceId));
+  }
+
+  final Set<String> _markedHeard = {};
+
+  /// 今朝この人に送った、いちばん新しい声を聞いてもらえたか。送っていなければ null。
+  bool? sentVoiceHeard(String memberId) {
+    final v = _voicesFromMe.where((x) => x.to == memberId && now.difference(x.at) < keepVoicesFor).firstOrNull;
+    return v == null ? null : v.heardAt != null;
+  }
 
   /// アラームで鳴らす音：設定した目覚まし音に固定（届いた声で置き換えない）。
   ({VoiceClip clip, Member? from}) get alarmVoice => (clip: groupClip, from: null);
 
   /// アラームが鳴っている最中（または「あと5分」の間）に届いた声。アラーム画面で1回流してから、目覚まし音に戻る。
-  ({VoiceClip clip, Member? from})? _ringVoice;
+  ({VoiceClip clip, Member? from, String voiceId})? _ringVoice;
   bool get hasRingVoice => _ringVoice != null;
 
   /// 届いた声を受け取る（受け取ったら空になる）。
-  ({VoiceClip clip, Member? from})? takeRingVoice() {
+  ({VoiceClip clip, Member? from, String voiceId})? takeRingVoice() {
     final v = _ringVoice;
     _ringVoice = null;
     return v;
@@ -877,6 +901,7 @@ class AppState extends ChangeNotifier {
   // ---- 起床 ----
 
   void wakeUp() {
+    nativeAlarm?.stopRinging();
     _stoppedOn = now;
     _snoozeAt = null;
     if (me.status == WakeStatus.awake) return;
@@ -992,6 +1017,7 @@ class AppState extends ChangeNotifier {
   }
 
   void snooze() {
+    nativeAlarm?.stopRinging();
     _snoozeAt = now.add(const Duration(minutes: 5));
     _addMessage(ChatKind.system, '$_meLabelが「あと5分」を押しました');
   }
@@ -1064,6 +1090,18 @@ class AppState extends ChangeNotifier {
     final t = text.trim();
     if (t.isEmpty) return;
     _addMessage(ChatKind.text, t);
+  }
+
+  /// 「ご意見・こまったこと」を作った人に送る。送れなければ、画面に出す一言を返す。
+  Future<String?> sendFeedback(String text) async {
+    final b = backend;
+    if (b == null) return null; // デモでは送らない
+    try {
+      await b.sendFeedback(text);
+      return null;
+    } catch (_) {
+      return '送れませんでした。通信を確かめて、もう一度お試しください';
+    }
   }
 
   /// 録音した声をチャットに送る。送れなければ、画面に出す一言を返す。

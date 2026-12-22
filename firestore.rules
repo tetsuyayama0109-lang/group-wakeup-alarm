@@ -35,6 +35,27 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // つなぐための設定（TURN サーバーなど）：ログインした人が読むだけ。書くのは持ち主が Firebase の画面から
+    match /config/ice {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // ご意見・こまったこと：だれでも自分の名前で送れる。読めるのは作った人（Firebaseの画面）だけ
+    match /feedback/{id} {
+      allow create: if signedIn()
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.keys().hasOnly(['from', 'text', 'groupId', 'platform', 'createdAt'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 1000
+        && (!('groupId' in request.resource.data) || request.resource.data.groupId is string)
+        && request.resource.data.platform is string
+        && request.resource.data.platform.size() <= 20
+        && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if false;
+    }
+
     // せかいの朝クラブ：このアプリを使う人みんなのオープンチャット（4〜8時台の部屋）
     match /worldRooms/{room}/posts/{postId} {
       allow read: if signedIn() && room in ['h4', 'h5', 'h6', 'h7', 'h8'];
@@ -51,7 +72,7 @@ service cloud.firestore {
         && request.resource.data.seconds >= 0
         && request.resource.data.seconds <= 30
         && (!('audio' in request.resource.data) || (request.resource.data.audio is bytes
-            && request.resource.data.audio.size() <= 700000))
+            && request.resource.data.audio.size() <= 1000000))
         && (request.resource.data.text.size() > 0 || 'audio' in request.resource.data)
         && request.resource.data.createdAt == request.time;
       // 自分の投稿だけ消せる。書き換えはできない
@@ -128,7 +149,7 @@ service cloud.firestore {
           && request.resource.data.text.size() <= 500
           // 声のメッセージだけ録音（WAV・30秒・約66万バイトまで）をつけられる
           && (!('audio' in request.resource.data) || (request.resource.data.kind == 'voice'
-              && request.resource.data.audio is bytes && request.resource.data.audio.size() <= 700000))
+              && request.resource.data.audio is bytes && request.resource.data.audio.size() <= 1000000))
           && request.resource.data.createdAt == request.time;
         allow update, delete: if false;
       }
@@ -144,7 +165,7 @@ service cloud.firestore {
           && request.resource.data.seconds is int
           && request.resource.data.seconds <= 30
           && request.resource.data.audio is bytes
-          && request.resource.data.audio.size() <= 700000
+          && request.resource.data.audio.size() <= 1000000
           && request.resource.data.createdAt == request.time;
         allow delete: if isMember(groupId) && resource.data.ownerId == request.auth.uid;
         allow update: if false;
@@ -202,7 +223,10 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time;
         // 古くなった記録は、送った人か受け取った人が消せる
         allow delete: if signedIn() && request.auth.uid in [resource.data.to, resource.data.from];
-        allow update: if false;
+        // 受け取った人が「聞いた」時刻だけを書ける（送った人に聞いたことが伝わる）
+        allow update: if signedIn() && request.auth.uid == resource.data.to
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['heardAt'])
+          && request.resource.data.heardAt == request.time;
       }
 
       // トランシーバーの声：メンバーだけが話せて、メンバーだけが聞ける。30秒まで
@@ -215,7 +239,7 @@ service cloud.firestore {
           && request.resource.data.seconds >= 1
           && request.resource.data.seconds <= 30
           && request.resource.data.audio is bytes
-          && request.resource.data.audio.size() < 900000
+          && request.resource.data.audio.size() <= 1000000
           && request.resource.data.createdAt == request.time;
         // 話した人は自分の録音を消せる（古くなったものの片づけ）
         allow delete: if isMember(groupId) && resource.data.from == request.auth.uid;
@@ -262,7 +286,7 @@ service cloud.firestore {
           && request.resource.data.seconds >= 1
           && request.resource.data.seconds <= 30
           && request.resource.data.audio is bytes
-          && request.resource.data.audio.size() < 900000
+          && request.resource.data.audio.size() <= 1000000
           && request.resource.data.createdAt == request.time;
         allow delete: if signedIn()
           && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);

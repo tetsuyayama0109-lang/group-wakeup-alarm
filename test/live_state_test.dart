@@ -35,6 +35,8 @@ class FakeBackend implements GroupBackend {
       calls.add('msg ${kind.name} $text${audio == null ? '' : ' audio${audio.length}'}');
   @override
   Future<void> addVoiceTo(String memberId) async => calls.add('voice $memberId');
+  @override
+  Future<void> sendFeedback(String text) async => calls.add('feedback $text');
 
   final clipsCtrl = StreamController<List<VoiceClip>>.broadcast();
   final groupClipCtrl = StreamController<String?>.broadcast();
@@ -46,6 +48,11 @@ class FakeBackend implements GroupBackend {
   Stream<String?> groupClipId() => groupClipCtrl.stream;
   @override
   Stream<List<RemoteVoice>> voicesToMe() => voicesCtrl.stream;
+  final sentCtrl = StreamController<List<RemoteVoice>>.broadcast();
+  @override
+  Stream<List<RemoteVoice>> voicesFromMe() => sentCtrl.stream;
+  @override
+  Future<void> markVoiceHeard(String voiceId) async => calls.add('heard $voiceId');
   @override
   Future<String> addClip(String title, int seconds, Uint8List audio) async {
     calls.add('clip $title $seconds');
@@ -147,6 +154,9 @@ class FakeNativeAlarm extends NativeAlarm {
 
   @override
   Future<void> cancel() async => calls.add('cancel');
+
+  @override
+  Future<void> stopRinging() async => calls.add('stop');
 }
 
 void main() {
@@ -173,6 +183,12 @@ void main() {
     expect(s.member('u3').status, WakeStatus.sleeping);
     expect(s.member('u4').status, WakeStatus.beforeAlarm);
     expect(s.inviteCode, 'ABC234');
+  });
+
+  test('ご意見はサーバーに送られる', () async {
+    final (b, s) = await setup();
+    expect(await s.sendFeedback('アラームが小さい'), isNull);
+    expect(b.calls.last, 'feedback アラームが小さい');
   });
 
   test('夜や夜中に押した「起きた！」は、次の朝には残らない', () async {
@@ -328,7 +344,7 @@ void main() {
 
     final before = alarm.calls.length;
     s.wakeUp();
-    expect(alarm.calls.length, before, reason: '同じ内容なら入れ直さない');
+    expect(alarm.calls.sublist(before), ['stop'], reason: '端末が鳴らしている音は止めるが、同じ内容なら入れ直さない');
 
     s.setAlarmOn(false);
     expect(alarm.calls.last, 'cancel');
@@ -474,6 +490,37 @@ void main() {
     expect(voice.lastPlayed, isNull);
   });
 
+  test('届いた声を流したら「聞いた」と送った人に知らせ、送った人には聞いたかが見える', () async {
+    final voice = FakeVoiceIO();
+    final b = FakeBackend();
+    final s = AppState.live(b, now: now, voice: voice);
+    b.membersCtrl.add([
+      const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 430),
+      const RemoteMember(id: 'u2', name: 'さき', plannedMinute: 430),
+    ]);
+    final wav = wavFromPcm16(Uint8List(40));
+    b.voicesCtrl.add(<RemoteVoice>[]);
+    b.clipsCtrl.add([VoiceClip(id: 'c1', title: 'a', seconds: 1, by: '', audio: wav, ownerId: 'u2', remote: true)]);
+    await Future<void>.delayed(Duration.zero);
+    b.voicesCtrl.add([RemoteVoice(id: 'v1', from: 'u2', to: 'u1', clipId: 'c1', at: now)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(voice.lastPlayed, same(wav));
+    expect(b.calls.where((c) => c == 'heard v1').length, 1);
+    // 同じ声は二度知らせない
+    s.markVoiceHeard('v1');
+    await Future<void>.delayed(Duration.zero);
+    expect(b.calls.where((c) => c == 'heard v1').length, 1);
+
+    // 自分が送った声：まだ → 聞いた
+    expect(s.sentVoiceHeard('u2'), isNull);
+    b.sentCtrl.add([RemoteVoice(id: 'v2', from: 'u1', to: 'u2', clipId: 'c1', at: now)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.sentVoiceHeard('u2'), isFalse);
+    b.sentCtrl.add([RemoteVoice(id: 'v2', from: 'u1', to: 'u2', clipId: 'c1', at: now, heardAt: now)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.sentVoiceHeard('u2'), isTrue);
+  });
+
   test('アラームが鳴っている最中に声が届いたら、その声を1回流す。アラームの音は目覚まし音のまま', () async {
     final (b, s) = await setup();
     expect(s.alarmVoice.clip.id, 'builtin:beep');
@@ -590,9 +637,9 @@ void main() {
     b.talksCtrl.add(const []);
     await Future<void>.delayed(Duration.zero);
 
-    // 11025Hz・16bit：2205バイトで0.1秒
-    final first = wavFromPcm16(Uint8List(2205 * 2)); // 0.2秒（流し終わって次まで0.6秒）
-    final second = wavFromPcm16(Uint8List(2205));
+    const tenth = voiceSampleRate ~/ 10 * 2; // 16bit：これで0.1秒
+    final first = wavFromPcm16(Uint8List(tenth * 2)); // 0.2秒（流し終わって次まで0.6秒）
+    final second = wavFromPcm16(Uint8List(tenth));
     b.talksCtrl.add([
       Talk(id: 'a', from: 'u2', seconds: 1, at: now, audio: first),
       Talk(id: 'b', from: 'u3', seconds: 1, at: now, audio: second),
