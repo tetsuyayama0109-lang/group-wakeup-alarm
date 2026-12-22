@@ -141,6 +141,11 @@ test('声はグループの録音をメンバーに送れる。目覚まし音�
   await assertSucceeds(setDoc(doc(db('bob'), 'groups/g1/voices/v8'), voice('bob', 'alice', 'c1')));
   await join('carol');
   await assertFails(deleteDoc(doc(db('carol'), 'groups/g1/voices/v9')));
+  // 「聞いた」は受け取った人だけが、その時刻だけを書ける
+  await assertFails(updateDoc(doc(db('bob'), 'groups/g1/voices/v9'), { heardAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db('carol'), 'groups/g1/voices/v9'), { heardAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db('alice'), 'groups/g1/voices/v9'), { heardAt: serverTimestamp(), clipId: 'c2' }));
+  await assertSucceeds(updateDoc(doc(db('alice'), 'groups/g1/voices/v9'), { heardAt: serverTimestamp() }));
   await assertSucceeds(deleteDoc(doc(db('alice'), 'groups/g1/voices/v9')));
   await assertSucceeds(deleteDoc(doc(db('bob'), 'groups/g1/voices/v8')));
   await assertSucceeds(updateDoc(doc(db('alice'), 'groups', 'g1'), { groupClipId: 'c1' }));

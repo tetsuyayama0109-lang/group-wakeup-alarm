@@ -48,6 +48,11 @@ class FakeBackend implements GroupBackend {
   Stream<String?> groupClipId() => groupClipCtrl.stream;
   @override
   Stream<List<RemoteVoice>> voicesToMe() => voicesCtrl.stream;
+  final sentCtrl = StreamController<List<RemoteVoice>>.broadcast();
+  @override
+  Stream<List<RemoteVoice>> voicesFromMe() => sentCtrl.stream;
+  @override
+  Future<void> markVoiceHeard(String voiceId) async => calls.add('heard $voiceId');
   @override
   Future<String> addClip(String title, int seconds, Uint8List audio) async {
     calls.add('clip $title $seconds');
@@ -480,6 +485,37 @@ void main() {
     b.clipsCtrl.add([VoiceClip(id: 'new', title: 'b', seconds: 2, by: '', audio: fresh, ownerId: 'u2', remote: true)]);
     await Future<void>.delayed(Duration.zero);
     expect(voice.lastPlayed, isNull);
+  });
+
+  test('届いた声を流したら「聞いた」と送った人に知らせ、送った人には聞いたかが見える', () async {
+    final voice = FakeVoiceIO();
+    final b = FakeBackend();
+    final s = AppState.live(b, now: now, voice: voice);
+    b.membersCtrl.add([
+      const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 430),
+      const RemoteMember(id: 'u2', name: 'さき', plannedMinute: 430),
+    ]);
+    final wav = wavFromPcm16(Uint8List(40));
+    b.voicesCtrl.add(<RemoteVoice>[]);
+    b.clipsCtrl.add([VoiceClip(id: 'c1', title: 'a', seconds: 1, by: '', audio: wav, ownerId: 'u2', remote: true)]);
+    await Future<void>.delayed(Duration.zero);
+    b.voicesCtrl.add([RemoteVoice(id: 'v1', from: 'u2', to: 'u1', clipId: 'c1', at: now)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(voice.lastPlayed, same(wav));
+    expect(b.calls.where((c) => c == 'heard v1').length, 1);
+    // 同じ声は二度知らせない
+    s.markVoiceHeard('v1');
+    await Future<void>.delayed(Duration.zero);
+    expect(b.calls.where((c) => c == 'heard v1').length, 1);
+
+    // 自分が送った声：まだ → 聞いた
+    expect(s.sentVoiceHeard('u2'), isNull);
+    b.sentCtrl.add([RemoteVoice(id: 'v2', from: 'u1', to: 'u2', clipId: 'c1', at: now)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.sentVoiceHeard('u2'), isFalse);
+    b.sentCtrl.add([RemoteVoice(id: 'v2', from: 'u1', to: 'u2', clipId: 'c1', at: now, heardAt: now)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.sentVoiceHeard('u2'), isTrue);
   });
 
   test('アラームが鳴っている最中に声が届いたら、その声を1回流す。アラームの音は目覚まし音のまま', () async {

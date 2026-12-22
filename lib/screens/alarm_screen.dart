@@ -45,6 +45,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
     _back?.cancel();
     final v = _state.takeRingVoice();
     if (v != null && _state.playClip(v.clip)) {
+      _state.markVoiceHeard(v.voiceId);
       setState(() => _heard = v.from);
       _back = Timer(Duration(seconds: v.clip.seconds + 1), _ring);
       return;

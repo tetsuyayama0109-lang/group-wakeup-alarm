@@ -216,6 +216,8 @@ class _MemberCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final awake = member.status == WakeStatus.awake;
     final noteColor = awake ? AppColors.accent : (_late ? AppColors.late : AppColors.muted);
+    final state = AppScope.of(context);
+    final heard = member.id == state.myId ? null : state.sentVoiceHeard(member.id);
     return AppCard(
       padding: const EdgeInsets.all(12),
       borderColor: _late ? AppColors.lateLine : null,
@@ -239,6 +241,11 @@ class _MemberCard extends StatelessWidget {
                         fontWeight: awake || _late ? FontWeight.w700 : FontWeight.w400,
                       ),
                     ),
+                    if (heard != null)
+                      Text(
+                        heard ? 'あなたの声を聞きました' : 'あなたの声はまだ聞いていません',
+                        style: TextStyle(color: heard ? AppColors.accent : AppColors.muted, fontSize: 12),
+                      ),
                   ],
                 ),
               ),
@@ -464,7 +471,11 @@ class _ReceivedVoices extends StatelessWidget {
               ),
               // 行のどこを押しても聞ける。ボタンは文字つきで、見落とさないようにする
               onTap: () {
-                if (!state.playClip(v.clip)) showToast(context, 'この声はまだ読み込み中です');
+                if (state.playClip(v.clip)) {
+                  state.markVoiceHeard(v.id);
+                } else {
+                  showToast(context, 'この声はまだ読み込み中です');
+                }
               },
               trailing: FilledButton.icon(
                 style: FilledButton.styleFrom(
@@ -479,7 +490,11 @@ class _ReceivedVoices extends StatelessWidget {
                   style: TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w700),
                 ),
                 onPressed: () {
-                  if (!state.playClip(v.clip)) showToast(context, 'この声はまだ読み込み中です');
+                  if (state.playClip(v.clip)) {
+                    state.markVoiceHeard(v.id);
+                  } else {
+                    showToast(context, 'この声はまだ読み込み中です');
+                  }
                 },
               ),
             ),

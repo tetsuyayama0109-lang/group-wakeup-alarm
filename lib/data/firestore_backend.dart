@@ -425,20 +425,33 @@ class FirestoreBackend implements GroupBackend {
   Stream<String?> groupClipId() => _group.snapshots().map((d) => d.data()?['groupClipId'] as String?);
 
   @override
-  Stream<List<RemoteVoice>> voicesToMe() =>
-      _group.collection('voices').where('to', isEqualTo: uid).snapshots().map((snap) {
+  Stream<List<RemoteVoice>> voicesToMe() => _voices('to');
+
+  @override
+  Stream<List<RemoteVoice>> voicesFromMe() => _voices('from');
+
+  /// 自分あて（to）か、自分が送った（from）今日の声。新しい順。
+  Stream<List<RemoteVoice>> _voices(String field) =>
+      _group.collection('voices').where(field, isEqualTo: uid).snapshots().map((snap) {
         final now = DateTime.now();
         final today = DateTime(now.year, now.month, now.day);
         final list = [
           for (final d in snap.docs)
             RemoteVoice(
+              id: d.id,
               from: d['from'] as String,
+              to: d['to'] as String,
               clipId: d['clipId'] as String,
               at: (d.data()['createdAt'] as Timestamp?)?.toDate() ?? now,
+              heardAt: (d.data()['heardAt'] as Timestamp?)?.toDate(),
             ),
         ]..removeWhere((v) => v.at.isBefore(today));
         return list..sort((a, b) => b.at.compareTo(a.at));
       });
+
+  @override
+  Future<void> markVoiceHeard(String voiceId) =>
+      _group.collection('voices').doc(voiceId).update({'heardAt': FieldValue.serverTimestamp()});
 
   @override
   Future<String> addClip(String title, int seconds, Uint8List audio) async {

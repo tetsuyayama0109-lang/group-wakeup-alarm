@@ -217,7 +217,10 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time;
         // 古くなった記録は、送った人か受け取った人が消せる
         allow delete: if signedIn() && request.auth.uid in [resource.data.to, resource.data.from];
-        allow update: if false;
+        // 受け取った人が「聞いた」時刻だけを書ける（送った人に聞いたことが伝わる）
+        allow update: if signedIn() && request.auth.uid == resource.data.to
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['heardAt'])
+          && request.resource.data.heardAt == request.time;
       }
 
       // トランシーバーの声：メンバーだけが話せて、メンバーだけが聞ける。30秒まで
