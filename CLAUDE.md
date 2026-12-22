@@ -103,7 +103,7 @@ cd test_rules && npm install && npm test   # ルールのテスト（Node.js と
 - iPhone Safari：音声セッションが `playback` だとマイクが使えない → 録音中だけ `play-and-record`。聞くだけのiPhoneは相手の声が小さい → 消音audio要素＋AudioContextで増幅。ホーム画面から開いたときに音が出ない問題も対策済み。
 - Cloud Functions の初回公開は、権限（Eventarc）が行き渡るまで数分待って再実行が必要だった。
 - Android の APK ビルドで Maven Central が 429 を返すことがある → 少し待って再試行。
-- 直接つながらない回線用の TURN サーバーは未導入（必要になったら持ち主に相談。アカウント作成が要る）。
+- 直接つながらない回線用の TURN サーバーは未導入。アプリは Firestore の `config/ice` から読むようにしてあるので、持ち主がTURNのアカウントを作ったら、そこに入れるだけで使える（アカウント作成は持ち主に相談）。
 
 ## 残っている作業
 
@@ -111,5 +111,4 @@ cd test_rules && npm install && npm test   # ルールのテスト（Node.js と
    - **Apple Developer 登録（年12,800円）は持ち主の希望で「一番最後」。** それまで登録を求めない。
    - Appleの鍵が要る関数（`notifyTalk` / `notifyDirectTalk` / `ringCall`）は `APPLE_READY=1` のときだけ公開。登録後に、ワークフローへ `APPLE_READY=1` と Secret Manager の鍵（`APNS_*`）を足す。
    - 配布は TestFlight。ビルドはGitHubのMac、またはクラウドMac（Codemagic など。アカウント作成は事前に持ち主に確認）。
-2. Android：正確なアラーム（`USE_EXACT_ALARM`）と全画面通知で、届いた声をアラームとして鳴らす（実機確認）。
-3. `README.md` の「いまできること」「次にやること」が古いので、いつか今の状態に書き直す。
+2. Android：端末のアラーム（`setAlarmClock`）・全画面通知・止めるまで鳴る音は作ってある（`android/app/src/main/kotlin`）。実機ではまだ確かめていない。
