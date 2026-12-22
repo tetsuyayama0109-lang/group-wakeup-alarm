@@ -6,6 +6,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../platform/web_audio.dart';
 import 'ice_config.dart';
+import 'voice_quality.dart';
 
 /// リアルタイムのトランシーバー。
 ///
@@ -46,7 +47,7 @@ class LiveTalk {
     await stop();
     try {
       beginWebRecording();
-      _mic = await navigator.mediaDevices.getUserMedia({'audio': true, 'video': false});
+      _mic = await navigator.mediaDevices.getUserMedia(clearMicConstraints);
     } catch (_) {
       return; // マイクが使えなければ、録音だけで届ける
     }
@@ -71,7 +72,7 @@ class LiveTalk {
       }
     };
     _sendCandidates(s, caller: true);
-    final offer = await pc.createOffer({'offerToReceiveAudio': false});
+    final offer = _clear(await pc.createOffer({'offerToReceiveAudio': false}));
     await pc.setLocalDescription(offer);
     await doc.set({
       'from': uid,
@@ -185,7 +186,7 @@ class LiveTalk {
     _sendCandidates(s, caller: false);
     final offer = d['offer'] as Map<String, dynamic>;
     await pc.setRemoteDescription(RTCSessionDescription(offer['sdp'] as String?, offer['type'] as String?));
-    final answer = await pc.createAnswer({'offerToReceiveAudio': true});
+    final answer = _clear(await pc.createAnswer({'offerToReceiveAudio': true}));
     await pc.setLocalDescription(answer);
     await d.reference.update({
       'status': 'answered',
@@ -272,3 +273,7 @@ class _Session {
     await pc.close();
   }
 }
+
+/// 声の音質の希望を書き足した説明書きにする。
+RTCSessionDescription _clear(RTCSessionDescription d) =>
+    RTCSessionDescription(d.sdp == null ? null : tuneOpus(d.sdp!), d.type);

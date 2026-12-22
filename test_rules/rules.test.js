@@ -92,7 +92,7 @@ test('チャットの声のメッセージは録音をつけて送れる（文�
   const col = collection(db('bob'), 'groups/g1/messages');
   await assertSucceeds(addDoc(col, voice(Bytes.fromUint8Array(new Uint8Array(1000)))));
   await assertFails(addDoc(col, voice(Bytes.fromUint8Array(new Uint8Array(1000)), 'text')));
-  await assertFails(addDoc(col, voice(Bytes.fromUint8Array(new Uint8Array(700001)))));
+  await assertFails(addDoc(col, voice(Bytes.fromUint8Array(new Uint8Array(1000001)))));
   await assertFails(addDoc(col, voice('録音ではない文字')));
 });
 

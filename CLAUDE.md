@@ -36,7 +36,7 @@
 - **Flutter**（`lib/`）。iPhone・Android・Web を1つのコードで。Flutter 3.50.3（stable）。
 - **Firebase** プロジェクト `group-wakeup`（Firestore は東京、Blaze プラン）。
   - 認証：匿名 + Google。
-  - 声（30秒まで・WAV 11kHz）は Cloud Storage を使わず **Firestore に Blob で保存**。
+  - 声（30秒まで・WAV 16kHz、録音時にこだま・雑音消しと音量調整）は Cloud Storage を使わず **Firestore に Blob で保存**。
   - 通知：Cloud Functions（`functions/index.js`, Node 22）が Firestore の書き込みをきっかけに送る。Web の届け先は `users/{uid}.webTokens`。
   - セキュリティルール：`firestore.rules`（テストは `test_rules/`）。
 - 主なフォルダ：

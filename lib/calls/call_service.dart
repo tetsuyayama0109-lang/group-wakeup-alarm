@@ -7,6 +7,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../platform/web_audio.dart';
 import 'ice_config.dart';
+import 'voice_quality.dart';
 
 /// 通話の段階。
 enum CallPhase { idle, calling, ringing, connecting, connected, ended }
@@ -97,7 +98,7 @@ class CallService {
   Future<RTCPeerConnection> _open(String callId, {required bool caller}) async {
     await _ensureRenderer();
     beginWebRecording();
-    _local = await navigator.mediaDevices.getUserMedia({'audio': true, 'video': false});
+    _local = await navigator.mediaDevices.getUserMedia(clearMicConstraints);
     final pc = await createPeerConnection(await IceConfig.get());
     _pc = pc;
     for (final t in _local!.getAudioTracks()) {
@@ -139,7 +140,7 @@ class CallService {
     phase.value = CallPhase.calling;
     try {
       final pc = await _open(doc.id, caller: true);
-      final offer = await pc.createOffer({'offerToReceiveAudio': true});
+      final offer = _clear(await pc.createOffer({'offerToReceiveAudio': true}));
       await pc.setLocalDescription(offer);
       await doc.set({
         'from': uid,
@@ -185,7 +186,7 @@ class CallService {
     final pc = await _open(callId, caller: false);
     final offer = d['offer'] as Map<String, dynamic>;
     await pc.setRemoteDescription(RTCSessionDescription(offer['sdp'] as String?, offer['type'] as String?));
-    final answer = await pc.createAnswer({'offerToReceiveAudio': true});
+    final answer = _clear(await pc.createAnswer({'offerToReceiveAudio': true}));
     await pc.setLocalDescription(answer);
     await doc.update({
       'status': 'answered',
@@ -242,3 +243,7 @@ class CallService {
     if (_rendererReady) await remoteRenderer.dispose();
   }
 }
+
+/// 声の音質の希望を書き足した説明書きにする。
+RTCSessionDescription _clear(RTCSessionDescription d) =>
+    RTCSessionDescription(d.sdp == null ? null : tuneOpus(d.sdp!), d.type);

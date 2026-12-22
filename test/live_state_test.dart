@@ -637,9 +637,9 @@ void main() {
     b.talksCtrl.add(const []);
     await Future<void>.delayed(Duration.zero);
 
-    // 11025Hz・16bit：2205バイトで0.1秒
-    final first = wavFromPcm16(Uint8List(2205 * 2)); // 0.2秒（流し終わって次まで0.6秒）
-    final second = wavFromPcm16(Uint8List(2205));
+    const tenth = voiceSampleRate ~/ 10 * 2; // 16bit：これで0.1秒
+    final first = wavFromPcm16(Uint8List(tenth * 2)); // 0.2秒（流し終わって次まで0.6秒）
+    final second = wavFromPcm16(Uint8List(tenth));
     b.talksCtrl.add([
       Talk(id: 'a', from: 'u2', seconds: 1, at: now, audio: first),
       Talk(id: 'b', from: 'u3', seconds: 1, at: now, audio: second),

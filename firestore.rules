@@ -72,7 +72,7 @@ service cloud.firestore {
         && request.resource.data.seconds >= 0
         && request.resource.data.seconds <= 30
         && (!('audio' in request.resource.data) || (request.resource.data.audio is bytes
-            && request.resource.data.audio.size() <= 700000))
+            && request.resource.data.audio.size() <= 1000000))
         && (request.resource.data.text.size() > 0 || 'audio' in request.resource.data)
         && request.resource.data.createdAt == request.time;
       // 自分の投稿だけ消せる。書き換えはできない
@@ -149,7 +149,7 @@ service cloud.firestore {
           && request.resource.data.text.size() <= 500
           // 声のメッセージだけ録音（WAV・30秒・約66万バイトまで）をつけられる
           && (!('audio' in request.resource.data) || (request.resource.data.kind == 'voice'
-              && request.resource.data.audio is bytes && request.resource.data.audio.size() <= 700000))
+              && request.resource.data.audio is bytes && request.resource.data.audio.size() <= 1000000))
           && request.resource.data.createdAt == request.time;
         allow update, delete: if false;
       }
@@ -165,7 +165,7 @@ service cloud.firestore {
           && request.resource.data.seconds is int
           && request.resource.data.seconds <= 30
           && request.resource.data.audio is bytes
-          && request.resource.data.audio.size() <= 700000
+          && request.resource.data.audio.size() <= 1000000
           && request.resource.data.createdAt == request.time;
         allow delete: if isMember(groupId) && resource.data.ownerId == request.auth.uid;
         allow update: if false;
@@ -239,7 +239,7 @@ service cloud.firestore {
           && request.resource.data.seconds >= 1
           && request.resource.data.seconds <= 30
           && request.resource.data.audio is bytes
-          && request.resource.data.audio.size() < 900000
+          && request.resource.data.audio.size() <= 1000000
           && request.resource.data.createdAt == request.time;
         // 話した人は自分の録音を消せる（古くなったものの片づけ）
         allow delete: if isMember(groupId) && resource.data.from == request.auth.uid;
@@ -286,7 +286,7 @@ service cloud.firestore {
           && request.resource.data.seconds >= 1
           && request.resource.data.seconds <= 30
           && request.resource.data.audio is bytes
-          && request.resource.data.audio.size() < 900000
+          && request.resource.data.audio.size() <= 1000000
           && request.resource.data.createdAt == request.time;
         allow delete: if signedIn()
           && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);

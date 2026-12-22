@@ -32,8 +32,9 @@ abstract class VoiceIO {
   void keepAlive();
 }
 
-/// 1秒あたりの標本数。30秒で約66万バイトなので、Firestoreの1件（1MB）に収まる。
-const voiceSampleRate = 11025;
+/// 1秒あたりの標本数。16000なら声の高い音まで入って、はっきり聞こえる。
+/// 30秒で約96万バイトなので、Firestoreの1件（1MB）に収まる。
+const voiceSampleRate = 16000;
 
 /// 録音できる長さの上限。
 const maxVoiceSeconds = 30;
@@ -84,6 +85,29 @@ Uint8List wavFromPcm16(Uint8List pcm, {int sampleRate = voiceSampleRate}) {
       .takeBytes();
 }
 
+/// 小さく録れた声を、聞きやすい大きさまで上げる（16bitのPCM）。
+/// 音割れしないように一番大きいところを基準にし、雑音まで大きくしすぎないよう4倍までにする。
+Uint8List louderVoice(Uint8List pcm) {
+  final n = pcm.length ~/ 2;
+  if (n == 0) return pcm;
+  final d = ByteData.sublistView(pcm);
+  var peak = 0;
+  for (var i = 0; i < n; i++) {
+    final v = d.getInt16(i * 2, Endian.little).abs();
+    if (v > peak) peak = v;
+  }
+  if (peak < 300) return pcm; // ほぼ無音なら、そのまま
+  final gain = min(29000 / peak, 4.0);
+  if (gain < 1.1) return pcm;
+  final out = Uint8List(n * 2);
+  final o = ByteData.sublistView(out);
+  for (var i = 0; i < n; i++) {
+    final v = (d.getInt16(i * 2, Endian.little) * gain).round().clamp(-32768, 32767);
+    o.setInt16(i * 2, v, Endian.little);
+  }
+  return out;
+}
+
 /// 本物のマイクとスピーカーを使う。
 class DeviceVoiceIO implements VoiceIO {
   AudioRecorder? _recorder;
@@ -104,7 +128,15 @@ class DeviceVoiceIO implements VoiceIO {
       }
       _pcm.clear();
       final stream = await rec.startStream(
-        const RecordConfig(encoder: AudioEncoder.pcm16bits, sampleRate: voiceSampleRate, numChannels: 1),
+        const RecordConfig(
+          encoder: AudioEncoder.pcm16bits,
+          sampleRate: voiceSampleRate,
+          numChannels: 1,
+          // こだま消し・雑音消し・音量の自動調整
+          echoCancel: true,
+          noiseSuppress: true,
+          autoGain: true,
+        ),
       );
       _sub = stream.listen((chunk) {
         if (_pcm.length < _maxBytes) _pcm.add(chunk);
@@ -126,7 +158,7 @@ class DeviceVoiceIO implements VoiceIO {
     _sub = null;
     final pcm = _pcm.takeBytes();
     if (pcm.isEmpty) return null;
-    return wavFromPcm16(pcm.length > _maxBytes ? Uint8List.sublistView(pcm, 0, _maxBytes) : pcm);
+    return wavFromPcm16(louderVoice(pcm.length > _maxBytes ? Uint8List.sublistView(pcm, 0, _maxBytes) : pcm));
   }
 
   @override
