@@ -39,6 +39,7 @@ class _FeedbackSheet extends StatefulWidget {
 class _FeedbackSheetState extends State<_FeedbackSheet> {
   final _text = TextEditingController();
   bool _sending = false;
+  String? _error;
 
   static const maxLength = 1000;
 
@@ -55,8 +56,11 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     final err = await widget.send(t);
     if (!mounted) return;
     if (err != null) {
-      setState(() => _sending = false);
-      showToast(context, err);
+      // 下の画面のお知らせはこのシートに隠れるので、シートの中に出す
+      setState(() {
+        _sending = false;
+        _error = err;
+      });
       return;
     }
     Navigator.of(context).pop();
@@ -93,6 +97,11 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
                   decoration: const InputDecoration(hintText: '例：アラームの音が小さかった'),
                 ),
               ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(_error!, style: const TextStyle(color: AppColors.danger, fontSize: 13)),
+                ),
               const SizedBox(height: 8),
               ListenableBuilder(
                 listenable: _text,
