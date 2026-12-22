@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 
 import '../state/models.dart';
 import 'group_backend.dart';
@@ -386,6 +387,19 @@ class FirestoreBackend implements GroupBackend {
   @override
   Future<void> addVoiceTo(String memberId) =>
       _group.collection('members').doc(memberId).update({'voicesReceived': FieldValue.increment(1)});
+
+  @override
+  Future<void> sendFeedback(String text) => sendFeedbackFor(uid, text, groupId: groupId);
+
+  /// 「ご意見・こまったこと」を feedback に残す。作った人だけが Firebase の画面で読む。
+  static Future<void> sendFeedbackFor(String uid, String text, {String? groupId}) =>
+      FirebaseFirestore.instance.collection('feedback').add({
+        'from': uid,
+        'text': text,
+        'groupId': ?groupId,
+        'platform': kIsWeb ? 'web' : defaultTargetPlatform.name,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
 
   @override
   Stream<List<VoiceClip>> clips() => _group

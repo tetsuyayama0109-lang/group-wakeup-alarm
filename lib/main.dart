@@ -238,6 +238,14 @@ class _LiveAppState extends State<LiveApp> {
         onAlarm: (id) => FirestoreBackend.setAlarmGroupFor(uid, id),
         onCreate: () => setState(() => _addMode = 0),
         onJoin: () => setState(() => _addMode = 1),
+        onFeedback: (text) async {
+          try {
+            await FirestoreBackend.sendFeedbackFor(uid, text);
+            return null;
+          } catch (_) {
+            return '送れませんでした。通信を確かめて、もう一度お試しください';
+          }
+        },
       );
     } else {
       home = OnboardingScreen(onGoogle: GoogleAuth.signIn, onCreate: _create, onJoin: _join);

@@ -84,6 +84,9 @@ abstract class GroupBackend {
   Future<void> addMessage(ChatKind kind, String text, {Uint8List? audio});
   Future<void> addVoiceTo(String memberId);
 
+  /// 「ご意見・こまったこと」を作った人に送る。
+  Future<void> sendFeedback(String text);
+
   /// グループのライブラリ（みんなの録音）。
   Stream<List<VoiceClip>> clips();
 

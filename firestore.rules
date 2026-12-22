@@ -35,6 +35,21 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // ご意見・こまったこと：だれでも自分の名前で送れる。読めるのは作った人（Firebaseの画面）だけ
+    match /feedback/{id} {
+      allow create: if signedIn()
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.keys().hasOnly(['from', 'text', 'groupId', 'platform', 'createdAt'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 1000
+        && (!('groupId' in request.resource.data) || request.resource.data.groupId is string)
+        && request.resource.data.platform is string
+        && request.resource.data.platform.size() <= 20
+        && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if false;
+    }
+
     // せかいの朝クラブ：このアプリを使う人みんなのオープンチャット（4〜8時台の部屋）
     match /worldRooms/{room}/posts/{postId} {
       allow read: if signedIn() && room in ['h4', 'h5', 'h6', 'h7', 'h8'];

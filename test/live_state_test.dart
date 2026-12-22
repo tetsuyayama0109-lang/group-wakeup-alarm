@@ -35,6 +35,8 @@ class FakeBackend implements GroupBackend {
       calls.add('msg ${kind.name} $text${audio == null ? '' : ' audio${audio.length}'}');
   @override
   Future<void> addVoiceTo(String memberId) async => calls.add('voice $memberId');
+  @override
+  Future<void> sendFeedback(String text) async => calls.add('feedback $text');
 
   final clipsCtrl = StreamController<List<VoiceClip>>.broadcast();
   final groupClipCtrl = StreamController<String?>.broadcast();
@@ -173,6 +175,12 @@ void main() {
     expect(s.member('u3').status, WakeStatus.sleeping);
     expect(s.member('u4').status, WakeStatus.beforeAlarm);
     expect(s.inviteCode, 'ABC234');
+  });
+
+  test('ご意見はサーバーに送られる', () async {
+    final (b, s) = await setup();
+    expect(await s.sendFeedback('アラームが小さい'), isNull);
+    expect(b.calls.last, 'feedback アラームが小さい');
   });
 
   test('夜や夜中に押した「起きた！」は、次の朝には残らない', () async {

@@ -1066,6 +1066,18 @@ class AppState extends ChangeNotifier {
     _addMessage(ChatKind.text, t);
   }
 
+  /// 「ご意見・こまったこと」を作った人に送る。送れなければ、画面に出す一言を返す。
+  Future<String?> sendFeedback(String text) async {
+    final b = backend;
+    if (b == null) return null; // デモでは送らない
+    try {
+      await b.sendFeedback(text);
+      return null;
+    } catch (_) {
+      return '送れませんでした。通信を確かめて、もう一度お試しください';
+    }
+  }
+
   /// 録音した声をチャットに送る。送れなければ、画面に出す一言を返す。
   Future<String?> sendChatVoice({required Uint8List audio, required int seconds}) async {
     final text = '0:${seconds.toString().padLeft(2, '0')}';

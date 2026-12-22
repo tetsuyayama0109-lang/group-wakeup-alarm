@@ -9,6 +9,7 @@ import '../state/models.dart';
 import '../theme.dart';
 import '../widgets/time_wheel.dart';
 import '../widgets/common.dart';
+import '../widgets/feedback_sheet.dart';
 import '../widgets/talk_button.dart';
 import 'alarm_screen.dart';
 import 'direct_walkie.dart';
@@ -155,6 +156,10 @@ class GroupScreen extends StatelessWidget {
             const SizedBox(height: 12),
             const _WalkieCard(),
             if (state.backend != null) ...[const SizedBox(height: 12), const _ListenCard()],
+            if (state.backend != null) ...[
+              const SizedBox(height: 8),
+              Center(child: FeedbackButton(send: state.sendFeedback)),
+            ],
             if (state.backend == null) ...[
               const SizedBox(height: 12),
               const Text(

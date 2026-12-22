@@ -96,6 +96,16 @@ test('チャットの声のメッセージは録音をつけて送れる（文�
   await assertFails(addDoc(col, voice('録音ではない文字')));
 });
 
+test('ご意見は自分の名前でだけ送れて、だれも読めない', async () => {
+  const fb = (from, text = 'アラームが小さい') => ({ from, text, platform: 'web', createdAt: serverTimestamp() });
+  const ref = await assertSucceeds(addDoc(collection(db('bob'), 'feedback'), fb('bob')));
+  await assertFails(addDoc(collection(db('bob'), 'feedback'), fb('alice')));
+  await assertFails(addDoc(collection(db('bob'), 'feedback'), fb('bob', '')));
+  await assertFails(addDoc(collection(db('bob'), 'feedback'), fb('bob', 'あ'.repeat(1001))));
+  await assertFails(addDoc(collection(env.unauthenticatedContext().firestore(), 'feedback'), fb('bob')));
+  await assertFails(getDoc(doc(db('bob'), ref.path)));
+});
+
 test('他人のユーザー情報は読めない', async () => {
   await createGroup('alice');
   await assertFails(getDoc(doc(db('bob'), 'users', 'alice')));
