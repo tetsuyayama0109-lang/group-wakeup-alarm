@@ -25,7 +25,8 @@ class NativeAlarm {
       return ok ?? false;
     } on PlatformException {
       return false;
-    } on MissingPluginException {
+    } catch (_) {
+      // 端末につながっていない（テストなど）ときは何もしない
       return false;
     }
   }
@@ -38,8 +39,8 @@ class NativeAlarm {
       await _channel.invokeMethod<void>('stopRinging');
     } on PlatformException {
       // 何もしない
-    } on MissingPluginException {
-      // 何もしない
+    } catch (_) {
+      // 端末につながっていない（テストなど）ときは何もしない
     }
   }
 
@@ -49,8 +50,8 @@ class NativeAlarm {
       await _channel.invokeMethod<void>('cancel');
     } on PlatformException {
       // 何もしない
-    } on MissingPluginException {
-      // 何もしない
+    } catch (_) {
+      // 端末につながっていない（テストなど）ときは何もしない
     }
   }
 }
