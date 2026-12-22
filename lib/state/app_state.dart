@@ -901,6 +901,7 @@ class AppState extends ChangeNotifier {
   // ---- 起床 ----
 
   void wakeUp() {
+    nativeAlarm?.stopRinging();
     _stoppedOn = now;
     _snoozeAt = null;
     if (me.status == WakeStatus.awake) return;
@@ -1016,6 +1017,7 @@ class AppState extends ChangeNotifier {
   }
 
   void snooze() {
+    nativeAlarm?.stopRinging();
     _snoozeAt = now.add(const Duration(minutes: 5));
     _addMessage(ChatKind.system, '$_meLabelが「あと5分」を押しました');
   }

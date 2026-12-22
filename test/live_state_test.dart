@@ -154,6 +154,9 @@ class FakeNativeAlarm extends NativeAlarm {
 
   @override
   Future<void> cancel() async => calls.add('cancel');
+
+  @override
+  Future<void> stopRinging() async => calls.add('stop');
 }
 
 void main() {
@@ -341,7 +344,7 @@ void main() {
 
     final before = alarm.calls.length;
     s.wakeUp();
-    expect(alarm.calls.length, before, reason: '同じ内容なら入れ直さない');
+    expect(alarm.calls.sublist(before), ['stop'], reason: '端末が鳴らしている音は止めるが、同じ内容なら入れ直さない');
 
     s.setAlarmOn(false);
     expect(alarm.calls.last, 'cancel');
