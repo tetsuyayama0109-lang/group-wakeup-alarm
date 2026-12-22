@@ -35,6 +35,12 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // つなぐための設定（TURN サーバーなど）：ログインした人が読むだけ。書くのは持ち主が Firebase の画面から
+    match /config/ice {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
     // ご意見・こまったこと：だれでも自分の名前で送れる。読めるのは作った人（Firebaseの画面）だけ
     match /feedback/{id} {
       allow create: if signedIn()

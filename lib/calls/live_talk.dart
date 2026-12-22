@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../platform/web_audio.dart';
+import 'ice_config.dart';
 
 /// リアルタイムのトランシーバー。
 ///
@@ -33,14 +34,6 @@ class LiveTalk {
 
   CollectionReference<Map<String, dynamic>> get _live => _db.collection('groups').doc(groupId).collection('live');
 
-  static const _config = {
-    'iceServers': [
-      {
-        'urls': ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'],
-      },
-    ],
-  };
-
   StreamSubscription<dynamic>? _incomingSub;
 
   // ---- 話す側 ----
@@ -66,7 +59,7 @@ class LiveTalk {
     final mic = _mic;
     if (mic == null) return;
     final doc = _live.doc();
-    final pc = await createPeerConnection(_config);
+    final pc = await createPeerConnection(await IceConfig.get());
     final s = _Session(doc, pc);
     _out[peer] = s;
     for (final t in mic.getAudioTracks()) {
@@ -156,7 +149,7 @@ class LiveTalk {
 
   Future<void> _answer(QueryDocumentSnapshot<Map<String, dynamic>> d) async {
     final from = d['from'] as String;
-    final pc = await createPeerConnection(_config);
+    final pc = await createPeerConnection(await IceConfig.get());
     final s = _Session(d.reference, pc, from: from);
     _in[d.id] = s;
     // 聞くだけ（自分のマイクは使わない）

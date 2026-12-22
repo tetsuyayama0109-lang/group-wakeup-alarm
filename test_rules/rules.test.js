@@ -106,6 +106,14 @@ test('ご意見は自分の名前でだけ送れて、だれも読めない', as
   await assertFails(getDoc(doc(db('bob'), ref.path)));
 });
 
+test('つなぐための設定はログインした人が読めるだけで、書けない', async () => {
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'config/ice'), { servers: [] }));
+  await assertSucceeds(getDoc(doc(db('bob'), 'config/ice')));
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'config/ice')));
+  await assertFails(setDoc(doc(db('bob'), 'config/ice'), { servers: [] }));
+  await assertFails(getDoc(doc(db('bob'), 'config/other')));
+});
+
 test('他人のユーザー情報は読めない', async () => {
   await createGroup('alice');
   await assertFails(getDoc(doc(db('bob'), 'users', 'alice')));

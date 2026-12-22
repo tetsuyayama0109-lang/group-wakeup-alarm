@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../platform/web_audio.dart';
+import 'ice_config.dart';
 
 /// 通話の段階。
 enum CallPhase { idle, calling, ringing, connecting, connected, ended }
@@ -69,14 +70,6 @@ class CallService {
 
   CollectionReference<Map<String, dynamic>> get _calls => _db.collection('groups').doc(groupId).collection('calls');
 
-  static const _config = {
-    'iceServers': [
-      {
-        'urls': ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'],
-      },
-    ],
-  };
-
   void _onIncoming(QuerySnapshot<Map<String, dynamic>> snap) {
     final now = DateTime.now();
     for (final d in snap.docs) {
@@ -105,7 +98,7 @@ class CallService {
     await _ensureRenderer();
     beginWebRecording();
     _local = await navigator.mediaDevices.getUserMedia({'audio': true, 'video': false});
-    final pc = await createPeerConnection(_config);
+    final pc = await createPeerConnection(await IceConfig.get());
     _pc = pc;
     for (final t in _local!.getAudioTracks()) {
       await pc.addTrack(t, _local!);
