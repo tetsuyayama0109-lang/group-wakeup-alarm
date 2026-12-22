@@ -1067,14 +1067,18 @@ class AppState extends ChangeNotifier {
     _addMessage(ChatKind.text, t);
   }
 
-  void sendChatVoice({int seconds = 5}) => _addMessage(ChatKind.voice, '0:${seconds.toString().padLeft(2, '0')}');
+  /// 録音した声をチャットに送る。
+  void sendChatVoice({required Uint8List audio, required int seconds}) =>
+      _addMessage(ChatKind.voice, '0:${seconds.toString().padLeft(2, '0')}', audio: audio);
 
   /// デモでは手元に足し、同期中はサーバーに送る（届いたものが一覧に反映される）。
-  void _addMessage(ChatKind kind, String text) {
+  void _addMessage(ChatKind kind, String text, {Uint8List? audio}) {
     if (backend == null) {
-      chat.add(ChatMessage(kind: kind, from: kind == ChatKind.system ? null : myId, text: text, minute: nowMinute));
+      chat.add(
+        ChatMessage(kind: kind, from: kind == ChatKind.system ? null : myId, text: text, minute: nowMinute, audio: audio),
+      );
     } else {
-      _send((b) => b.addMessage(kind, text));
+      _send((b) => b.addMessage(kind, text, audio: audio));
     }
     notifyListeners();
   }

@@ -31,7 +31,8 @@ class FakeBackend implements GroupBackend {
   @override
   Future<void> markAwake(DateTime at) async => calls.add('awake ${at.hour}:${at.minute}');
   @override
-  Future<void> addMessage(ChatKind kind, String text) async => calls.add('msg ${kind.name} $text');
+  Future<void> addMessage(ChatKind kind, String text, {Uint8List? audio}) async =>
+      calls.add('msg ${kind.name} $text${audio == null ? '' : ' audio${audio.length}'}');
   @override
   Future<void> addVoiceTo(String memberId) async => calls.add('voice $memberId');
 
@@ -180,6 +181,14 @@ void main() {
     s.sendChatText(' おはよう ');
     await Future<void>.delayed(Duration.zero);
     expect(b.calls, ['awake 7:12', 'log 2026-12-20 430', 'msg system てつやさんが7:12に起きました', 'msg text おはよう']);
+  });
+
+  test('チャットの声は、録音をつけて送る（見た目だけの「声」は送らない）', () async {
+    final (b, s) = await setup();
+    final wav = wavFromPcm16(Uint8List(22050 * 3));
+    s.sendChatVoice(audio: wav, seconds: 3);
+    await Future<void>.delayed(Duration.zero);
+    expect(b.calls.last, 'msg voice 0:03 audio${wav.length}');
   });
 
   test('本番では見本のデータを一切出さない（録音・記録・世界）', () async {

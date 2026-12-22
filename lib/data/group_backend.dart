@@ -80,7 +80,8 @@ abstract class GroupBackend {
   Stream<List<ChatMessage>> messages();
 
   Future<void> markAwake(DateTime at);
-  Future<void> addMessage(ChatKind kind, String text);
+  /// チャットに送る。声のメッセージは [audio]（WAV）をつける。
+  Future<void> addMessage(ChatKind kind, String text, {Uint8List? audio});
   Future<void> addVoiceTo(String memberId);
 
   /// グループのライブラリ（みんなの録音）。
