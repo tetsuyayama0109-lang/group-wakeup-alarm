@@ -54,19 +54,22 @@ class StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (label, bg, fg) = switch (status) {
-      WakeStatus.awake => ('起きた', AppColors.greenBg, AppColors.accent),
-      WakeStatus.sleeping => ('寝坊中', AppColors.lateBg, AppColors.late),
-      WakeStatus.beforeAlarm => ('アラーム前', AppColors.neutralBg, AppColors.neutralFg),
-      WakeStatus.noRecord => ('記録なし', AppColors.neutralBg, AppColors.neutralFg),
+    final (label, dot) = switch (status) {
+      WakeStatus.awake => ('起きた', AppColors.accent),
+      WakeStatus.sleeping => ('寝坊中', AppColors.late),
+      WakeStatus.beforeAlarm => ('アラーム前', const Color(0xFF4A5254)),
+      WakeStatus.noRecord => ('記録なし', const Color(0xFF4A5254)),
     };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(AppRadius.pill)),
-      child: Text(
-        label,
-        style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: -0.1),
-      ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+        const SizedBox(width: 7),
+        Text(
+          label,
+          style: const TextStyle(color: AppColors.muted, fontSize: 12.5, fontWeight: FontWeight.w600, letterSpacing: 0.1),
+        ),
+      ],
     );
   }
 }
@@ -310,15 +313,18 @@ class WakeRing extends StatelessWidget {
                         height: 1,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     Text(
-                      '$awake / $total 人が起きた',
-                      style: const TextStyle(color: AppColors.muted, fontSize: 13, fontWeight: FontWeight.w600),
+                      '$awake / $total 起床',
+                      style: const TextStyle(color: AppColors.muted, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.5),
                     ),
                     if (late > 0)
-                      Text(
-                        '$late人が寝坊中',
-                        style: const TextStyle(color: AppColors.late, fontSize: 13, fontWeight: FontWeight.w700),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          '$late人 寝坊中',
+                          style: const TextStyle(color: AppColors.late, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.5),
+                        ),
                       ),
                   ],
                 ),
@@ -338,9 +344,9 @@ class _RingPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final stroke = size.width * 0.035;
+    final stroke = size.width * 0.026;
     final rect = Offset.zero & size;
-    final arcRect = rect.deflate(stroke * 1.4);
+    final arcRect = rect.deflate(stroke * 1.6);
     canvas.drawArc(
       arcRect,
       0,
@@ -350,16 +356,16 @@ class _RingPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke
         ..strokeCap = StrokeCap.round
-        ..color = const Color(0x12FFFFFF),
+        ..color = const Color(0x0FFFFFFF),
     );
     if (value <= 0) return;
     final sweep = 6.2832 * value;
     final glow = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke * 2.4
+      ..strokeWidth = stroke * 2.2
       ..strokeCap = StrokeCap.round
-      ..color = const Color(0x4D5CF2D6)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
+      ..color = const Color(0x335CF2D6)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
     final line = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke

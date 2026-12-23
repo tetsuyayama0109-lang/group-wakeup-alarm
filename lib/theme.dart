@@ -8,23 +8,23 @@ import 'package:material_ui/material_ui.dart';
 /// 髪の毛ほどの細い区切り線、そしてアクセントは青緑（#5CF2D6）1色だけ。
 /// 色は控えめに、余白とタイポgrafィ（字の大きさの段差）で「かっこよさ」を出す。
 abstract final class AppColors {
-  /// 画面のいちばん奥。ほぼ黒に、ほんのり寒色。
-  static const background = Color(0xFF0A0E11);
+  /// 画面のいちばん奥。ほぼ黒。
+  static const background = Color(0xFF060708);
 
   /// 下から出る画面（モーダル）の背景。透けない。
-  static const sheet = Color(0xFF15191D);
+  static const sheet = Color(0xFF121416);
 
-  /// 持ち上がった面（カード・セル）。iOSのグループセルのような、少し明るいダークグレー。
-  static const card = Color(0xFF1B2024);
+  /// 持ち上がった面（カード・セル）。黒からわずかに持ち上げたダークグレー。
+  static const card = Color(0xFF111315);
 
   /// 面のふち（ヘアライン）。白のごく薄いもの。
-  static const cardLine = Color(0x14FFFFFF);
+  static const cardLine = Color(0x0FFFFFFF);
 
   /// 丸いアイコン（頭文字）の下地。
   static const avatar = Color(0x14FFFFFF);
 
   /// 入力欄・控えめなボタンのふち。
-  static const border = Color(0x1FFFFFFF);
+  static const border = Color(0x1AFFFFFF);
 
   /// アクセント（青緑）。使うのは最小限に。
   static const accent = Color(0xFF5CF2D6);
@@ -63,8 +63,8 @@ abstract final class AppColors {
 /// よく使う角丸・余白。iOSのグループ（角丸の大きな面）に合わせる。
 abstract final class AppRadius {
   static const card = 18.0;
-  static const button = 14.0;
-  static const field = 14.0;
+  static const button = 16.0;
+  static const field = 16.0;
   static const sheet = 28.0;
   static const pill = 999.0;
 }
@@ -77,7 +77,8 @@ const numberFallback = ['NotoSansJP'];
 
 const _fontFamily = 'NotoSansJP';
 
-/// 画面全体の背景：上にほのかな青緑の明かり、下の隅にかすかな青。Apple風に控えめ。
+/// 画面全体の背景：ほぼ真っ黒。いちばん上にだけ、ごくわずかな青緑の明かり。
+/// 派手な光のグラデーションはやめて、硬派で静かに。
 class GlowBackground extends StatelessWidget {
   const GlowBackground({super.key, required this.child});
 
@@ -86,26 +87,15 @@ class GlowBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const BoxDecoration(color: AppColors.background),
-      child: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(-0.5, -1.0),
-            radius: 1.3,
-            colors: [Color(0x1F2BE0C4), Color(0x00000000)],
-          ),
-        ),
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: RadialGradient(
-              center: Alignment(1.1, 1.2),
-              radius: 1.1,
-              colors: [Color(0x142E6CB8), Color(0x00000000)],
-            ),
-          ),
-          child: child,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: [0.0, 0.3],
+          colors: [Color(0x0D5CF2D6), AppColors.background],
         ),
       ),
+      child: child,
     );
   }
 }
@@ -213,13 +203,13 @@ ThemeData buildTheme() {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.button)),
       ),
     ),
-    // 副ボタン：iOS風に、ふちではなく「うっすら灰色の面」。
+    // 副ボタン：透明に細い枠だけ（ゴースト）。硬派に。
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: AppColors.text,
         minimumSize: const Size(44, 50),
-        backgroundColor: const Color(0x14FFFFFF),
-        side: BorderSide.none,
+        backgroundColor: Colors.transparent,
+        side: const BorderSide(color: Color(0x1AFFFFFF)),
         textStyle: const TextStyle(fontFamily: _fontFamily, fontWeight: FontWeight.w700, fontSize: 15, letterSpacing: -0.2),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.button)),
       ),
