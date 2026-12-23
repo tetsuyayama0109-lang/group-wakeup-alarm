@@ -8,8 +8,8 @@ import '../theme.dart';
 Future<int?> showWakeTimePicker(BuildContext context, int initialMinute, {String title = '起きる時刻'}) {
   return showModalBottomSheet<int>(
     context: context,
-    backgroundColor: const Color(0xFF0F1E23),
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+    backgroundColor: AppColors.sheet,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(12))),
     builder: (context) => _TimeWheelSheet(initialMinute: initialMinute, title: title),
   );
 }
@@ -54,8 +54,8 @@ class _TimeWheelSheetState extends State<_TimeWheelSheet> {
               i.toString().padLeft(2, '0'),
               style: const TextStyle(
                 fontFamily: numberFont,
-                fontFamilyFallback: numberFallback,
                 fontSize: 34,
+                fontWeight: FontWeight.w900,
                 color: AppColors.text,
               ),
             ),
@@ -84,8 +84,8 @@ class _TimeWheelSheetState extends State<_TimeWheelSheet> {
                   Container(
                     height: 50,
                     decoration: BoxDecoration(
-                      color: AppColors.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
+                      color: const Color(0xFF3E3E3E),
+                      borderRadius: BorderRadius.circular(6),
                     ),
                   ),
                   Row(

@@ -44,7 +44,6 @@ Future<void> _loadFonts() async {
   try {
     await Future.wait([
       (FontLoader('NotoSansJP')..addFont(rootBundle.load('assets/fonts/NotoSansJP.ttf'))).load(),
-      (FontLoader('SpaceGrotesk')..addFont(rootBundle.load('assets/fonts/SpaceGrotesk.ttf'))).load(),
     ]);
   } catch (_) {
     // 読めなくても起動は続ける
@@ -66,7 +65,7 @@ class GroupWakeupApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
         locale: const Locale('ja'),
-        builder: (context, child) => GlowBackground(child: OfflineBanner(child: child!)),
+        builder: (context, child) => OfflineBanner(child: child!),
         home: const HomeShell(),
       ),
     );
@@ -288,7 +287,7 @@ class _LiveAppState extends State<LiveApp> {
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       locale: const Locale('ja'),
-      builder: (context, child) => GlowBackground(child: OfflineBanner(child: child!)),
+      builder: (context, child) => OfflineBanner(child: child!),
       home: home,
     );
   }

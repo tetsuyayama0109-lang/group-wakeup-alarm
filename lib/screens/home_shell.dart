@@ -30,7 +30,7 @@ class HomeShellState extends State<HomeShell> {
   int _index = 0;
 
   static const tabs = [
-    (Icons.radio_button_checked, 'ホーム'),
+    (Icons.home_filled, 'ホーム'),
     (Icons.chat_bubble_outline, 'チャット'),
     (Icons.calendar_month_outlined, '記録'),
     (Icons.public, '世界'),
@@ -128,14 +128,9 @@ class HomeShellState extends State<HomeShell> {
             ],
           ),
           bottomNavigationBar: SafeArea(
-            minimum: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            child: Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: const Color(0xE60D1C20),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: AppColors.cardLine),
-              ),
+            minimum: const EdgeInsets.only(bottom: 6),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
               child: Row(
                 children: [
                   for (var i = 0; i < tabs.length; i++)
@@ -147,14 +142,10 @@ class HomeShellState extends State<HomeShell> {
                         excludeSemantics: true,
                         child: InkWell(
                           key: ValueKey('tab-${tabs[i].$2}'),
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(8),
                           onTap: () => select(i),
-                          child: Container(
-                            height: 50,
-                            decoration: BoxDecoration(
-                              color: i == _index ? const Color(0x145CF2D6) : Colors.transparent,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
+                          child: SizedBox(
+                            height: 52,
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
@@ -164,8 +155,8 @@ class HomeShellState extends State<HomeShell> {
                                   backgroundColor: AppColors.late,
                                   child: Icon(
                                     tabs[i].$1,
-                                    size: 20,
-                                    color: i == _index ? AppColors.accent : AppColors.muted,
+                                    size: 25,
+                                    color: i == _index ? AppColors.text : AppColors.muted,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
@@ -174,7 +165,7 @@ class HomeShellState extends State<HomeShell> {
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
-                                    color: i == _index ? AppColors.accent : AppColors.muted,
+                                    color: i == _index ? AppColors.text : AppColors.muted,
                                   ),
                                 ),
                               ],

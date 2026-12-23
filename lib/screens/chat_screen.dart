@@ -127,15 +127,14 @@ class _ChatScreenState extends State<ChatScreen> {
                       decoration: InputDecoration(
                         hintText: 'メッセージ',
                         filled: true,
-                        fillColor: AppColors.card,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(22),
-                          borderSide: const BorderSide(color: AppColors.border),
+                          borderSide: BorderSide.none,
                         ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(22),
-                          borderSide: const BorderSide(color: AppColors.border),
+                          borderSide: BorderSide.none,
                         ),
                       ),
                     ),
@@ -176,7 +175,7 @@ class _Bubble extends StatelessWidget {
       );
     }
     final mine = message.from == state.myId;
-    final bg = mine ? AppColors.accent : const Color(0x14FFFFFF);
+    final bg = mine ? AppColors.accent : AppColors.avatar;
     final fg = mine ? AppColors.onAccent : AppColors.text;
     final audio = message.audio;
     final body = message.kind == ChatKind.voice

@@ -81,7 +81,7 @@ class _CallScreenState extends State<CallScreen> {
           padding: const EdgeInsets.fromLTRB(24, 72, 24, 40),
           child: Column(
             children: [
-              Avatar(target.initial, size: 120, highlight: connected),
+              Avatar(target.initial, size: 120, dim: !connected),
               const SizedBox(height: 14),
               Text(target.name, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900)),
               const SizedBox(height: 6),

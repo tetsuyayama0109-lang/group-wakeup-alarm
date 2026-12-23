@@ -129,7 +129,7 @@ class _GroupListScreenState extends State<GroupListScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
             children: [
-              const Text('WAKE', style: TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w900, fontSize: 28)),
+              const Text('WAKE', style: TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w900, fontSize: 32)),
               const SizedBox(height: 2),
               const Text('グループを選んでください', style: TextStyle(color: AppColors.muted, fontSize: 13)),
               const SizedBox(height: 16),
@@ -219,12 +219,12 @@ class _GroupTile extends StatelessWidget {
       label: '「${g.name}」を開く',
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: AppCard(
-          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(
             children: [
-              Avatar(g.name.isEmpty ? '？' : g.name.characters.first, size: 44, highlight: alarmOn),
+              GroupCover(g.name, size: 68),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -260,7 +260,7 @@ class _GroupTile extends StatelessWidget {
                     Switch(
                       value: alarmOn,
                       onChanged: onAlarm,
-                      activeThumbColor: AppColors.onAccent,
+                      activeThumbColor: AppColors.text,
                       activeTrackColor: AppColors.accent,
                     ),
                     Text(

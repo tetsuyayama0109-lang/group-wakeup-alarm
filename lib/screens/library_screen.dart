@@ -28,7 +28,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         onPressed: () => showModalBottomSheet<void>(
           context: context,
           isScrollControlled: true,
-          backgroundColor: const Color(0xFF0E1D22),
+          backgroundColor: AppColors.sheet,
           builder: (_) => AppScope(state: state, child: const NewRecordingSheet()),
         ),
         backgroundColor: AppColors.accent,
@@ -280,10 +280,10 @@ class PickMemberScreen extends StatelessWidget {
             const SizedBox(height: 8),
             Material(
               color: AppColors.card,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(8),
               child: ListTile(
                 minTileHeight: 64,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 leading: Avatar(m.initial, size: 40),
                 title: Text(m.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                 trailing: StatusPill(m.status),
