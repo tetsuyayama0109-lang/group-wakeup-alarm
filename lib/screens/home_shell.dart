@@ -132,8 +132,8 @@ class HomeShellState extends State<HomeShell> {
             child: Container(
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
-                color: const Color(0xE60D1C20),
-                borderRadius: BorderRadius.circular(22),
+                color: const Color(0xF015191D),
+                borderRadius: BorderRadius.circular(24),
                 border: Border.all(color: AppColors.cardLine),
               ),
               child: Row(
