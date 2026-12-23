@@ -20,16 +20,26 @@ class Avatar extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: highlight ? AppColors.accent : AppColors.avatar,
+        gradient: highlight
+            ? const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF7CFFE6), Color(0xFF3FD9BE)],
+              )
+            : null,
+        color: highlight ? null : AppColors.avatar,
         shape: BoxShape.circle,
-        border: ringed ? Border.all(color: AppColors.danger, width: 2) : null,
-        boxShadow: highlight ? const [BoxShadow(color: Color(0x995CF2D6), blurRadius: 16)] : null,
+        border: ringed
+            ? Border.all(color: AppColors.danger, width: 2)
+            : Border.all(color: highlight ? Colors.transparent : AppColors.cardLine),
+        boxShadow: highlight ? const [BoxShadow(color: Color(0x665CF2D6), blurRadius: 18, spreadRadius: -2)] : null,
       ),
       child: Text(
         label,
         style: TextStyle(
           fontWeight: FontWeight.w700,
           fontSize: size * 0.38,
+          letterSpacing: -0.3,
           color: highlight ? AppColors.onAccent : AppColors.text,
         ),
       ),
@@ -46,16 +56,16 @@ class StatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final (label, bg, fg) = switch (status) {
       WakeStatus.awake => ('起きた', AppColors.greenBg, AppColors.accent),
-      WakeStatus.sleeping => ('寝坊中', AppColors.amberBg, AppColors.late),
+      WakeStatus.sleeping => ('寝坊中', AppColors.lateBg, AppColors.late),
       WakeStatus.beforeAlarm => ('アラーム前', AppColors.neutralBg, AppColors.neutralFg),
       WakeStatus.noRecord => ('記録なし', AppColors.neutralBg, AppColors.neutralFg),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(AppRadius.pill)),
       child: Text(
         label,
-        style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w700),
+        style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: -0.1),
       ),
     );
   }
@@ -71,34 +81,8 @@ class Waveform extends StatelessWidget {
   final int bars;
 
   static const _pattern = [
-    10,
-    18,
-    26,
-    14,
-    30,
-    36,
-    22,
-    12,
-    28,
-    36,
-    32,
-    20,
-    16,
-    26,
-    34,
-    24,
-    12,
-    18,
-    30,
-    22,
-    14,
-    26,
-    32,
-    18,
-    10,
-    20,
-    14,
-    8,
+    10, 18, 26, 14, 30, 36, 22, 12, 28, 36, 32, 20, 16, 26,
+    34, 24, 12, 18, 30, 22, 14, 26, 32, 18, 10, 20, 14, 8,
   ];
 
   @override
@@ -114,7 +98,7 @@ class Waveform extends StatelessWidget {
                 width: barWidth,
                 height: maxHeight * _pattern[i % _pattern.length] / 36,
                 margin: const EdgeInsets.symmetric(horizontal: 1.5),
-                decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
+                decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(AppRadius.pill)),
               ),
           ],
         ),
@@ -123,11 +107,12 @@ class Waveform extends StatelessWidget {
   }
 }
 
+/// 持ち上がった面（iOSのグループセル風）。少し明るいダークグレーに、細いふち。
 class AppCard extends StatelessWidget {
   const AppCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(14),
+    this.padding = const EdgeInsets.all(16),
     this.borderColor,
     this.background,
   });
@@ -143,7 +128,7 @@ class AppCard extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: background ?? AppColors.card,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppRadius.card),
         border: Border.all(color: borderColor ?? AppColors.cardLine),
       ),
       child: child,
@@ -151,7 +136,57 @@ class AppCard extends StatelessWidget {
   }
 }
 
-/// 2つ以上の選択肢を切り替えるタブ。
+/// iOSの設定画面のような「グループ」。角丸の面に、行を細い線で区切って並べる。
+class InsetGroup extends StatelessWidget {
+  const InsetGroup({super.key, required this.children, this.header, this.footer});
+
+  final List<Widget> children;
+  final String? header;
+  final String? footer;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (header != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              header!,
+              style: const TextStyle(color: AppColors.muted, fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.1),
+            ),
+          ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            border: Border.all(color: AppColors.cardLine),
+          ),
+          child: Column(
+            children: [
+              for (var i = 0; i < children.length; i++) ...[
+                if (i > 0) const Padding(padding: EdgeInsets.only(left: 16), child: Divider(height: 1)),
+                children[i],
+              ],
+            ],
+          ),
+        ),
+        if (footer != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(
+              footer!,
+              style: const TextStyle(color: AppColors.muted, fontSize: 12, fontWeight: FontWeight.w500, height: 1.35),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// 2つ以上の選択肢を切り替えるタブ（iOSのセグメント・コントロール風）。
+/// 選んだところに明るい「つまみ」がすっと移動する。
 class SegmentTabs extends StatelessWidget {
   const SegmentTabs({super.key, required this.labels, required this.selected, required this.onSelect});
 
@@ -161,33 +196,61 @@ class SegmentTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final n = labels.length;
+    final thumbX = n <= 1 ? 0.0 : (2 * ((selected + 0.5) / n) - 1);
     return Container(
+      height: 44,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.circular(14),
+        color: const Color(0x14000000),
+        borderRadius: BorderRadius.circular(AppRadius.button),
         border: Border.all(color: AppColors.cardLine),
       ),
-      child: Row(
+      child: Stack(
         children: [
-          for (var i = 0; i < labels.length; i++)
-            Expanded(
-              child: Semantics(
-                selected: i == selected,
-                button: true,
-                child: TextButton(
-                  onPressed: () => onSelect(i),
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(44, 40),
-                    backgroundColor: i == selected ? AppColors.accent : Colors.transparent,
-                    foregroundColor: i == selected ? AppColors.onAccent : AppColors.muted,
-                    textStyle: const TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w700, fontSize: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  child: Text(labels[i]),
+          AnimatedAlign(
+            alignment: Alignment(thumbX, 0),
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            child: FractionallySizedBox(
+              widthFactor: n == 0 ? 1 : 1 / n,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: const Color(0x1FFFFFFF),
+                  borderRadius: BorderRadius.circular(AppRadius.button - 4),
+                  border: Border.all(color: const Color(0x14FFFFFF)),
                 ),
               ),
             ),
+          ),
+          Row(
+            children: [
+              for (var i = 0; i < n; i++)
+                Expanded(
+                  child: Semantics(
+                    selected: i == selected,
+                    button: true,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onSelect(i),
+                      child: Center(
+                        child: AnimatedDefaultTextStyle(
+                          duration: const Duration(milliseconds: 200),
+                          style: TextStyle(
+                            fontFamily: 'NotoSansJP',
+                            fontWeight: i == selected ? FontWeight.w800 : FontWeight.w600,
+                            fontSize: 14,
+                            letterSpacing: -0.2,
+                            color: i == selected ? AppColors.text : AppColors.muted,
+                          ),
+                          child: Text(labels[i]),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -247,10 +310,10 @@ class WakeRing extends StatelessWidget {
                         height: 1,
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     Text(
                       '$awake / $total 人が起きた',
-                      style: const TextStyle(color: AppColors.muted, fontSize: 13, fontWeight: FontWeight.w700),
+                      style: const TextStyle(color: AppColors.muted, fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                     if (late > 0)
                       Text(
@@ -275,9 +338,9 @@ class _RingPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final stroke = size.width * 0.04;
+    final stroke = size.width * 0.035;
     final rect = Offset.zero & size;
-    final arcRect = rect.deflate(stroke);
+    final arcRect = rect.deflate(stroke * 1.4);
     canvas.drawArc(
       arcRect,
       0,
@@ -286,21 +349,26 @@ class _RingPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke
-        ..color = const Color(0x14FFFFFF),
+        ..strokeCap = StrokeCap.round
+        ..color = const Color(0x12FFFFFF),
     );
     if (value <= 0) return;
     final sweep = 6.2832 * value;
     final glow = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke * 2.2
+      ..strokeWidth = stroke * 2.4
       ..strokeCap = StrokeCap.round
-      ..color = const Color(0x665CF2D6)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
+      ..color = const Color(0x4D5CF2D6)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
     final line = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.round
-      ..color = AppColors.accent;
+      ..shader = const SweepGradient(
+        startAngle: 0,
+        endAngle: 6.2832,
+        colors: [Color(0xFF3FD9BE), Color(0xFF7CFFE6), Color(0xFF3FD9BE)],
+      ).createShader(arcRect);
     canvas.drawArc(arcRect, -1.5708, sweep, false, glow);
     canvas.drawArc(arcRect, -1.5708, sweep, false, line);
   }
