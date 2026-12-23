@@ -1,4 +1,5 @@
-# iPhoneアプリがビルドできるかを、GitHubのMac（macOS 26 / Xcode 26）で確かめる。
+# iPhoneアプリがビルドできるかを、GitHubのMac（macOS 15 / Xcode 26）で確かめる。
+# macos-26 は混んでいて順番が来ないことが続いたため、macos-15 を使う（Xcode 26 はこちらにも入っている）。
 # 署名はしない（Apple Developer 登録後に、TestFlightへ配る手順を足す）。
 name: iPhoneアプリのビルド確認
 
@@ -19,7 +20,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
