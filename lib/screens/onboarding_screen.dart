@@ -8,23 +8,13 @@ import '../widgets/common.dart';
 
 /// はじめての人：名前と起きる時刻を決めて、グループを作るか招待コードで入る。
 class OnboardingScreen extends StatefulWidget {
-  const OnboardingScreen({
-    super.key,
-    required this.onCreate,
-    required this.onJoin,
-    this.onGoogle,
-    this.onApple,
-    this.startWithJoin = false,
-  });
+  const OnboardingScreen({super.key, required this.onCreate, required this.onJoin, this.onGoogle, this.startWithJoin = false});
 
   /// 最初から「招待コードで入る」を選んでおく。
   final bool startWithJoin;
 
   /// Googleでログインする（前に使っていた人）。うまくいかなければ、画面に出す一言を返す。
   final Future<String?> Function()? onGoogle;
-
-  /// Appleでログインする（前に使っていた人）。うまくいかなければ、画面に出す一言を返す。
-  final Future<String?> Function()? onApple;
 
   /// グループを作る。失敗したら例外を投げる。
   final Future<void> Function({required String groupName, required String myName, required int plannedMinute}) onCreate;
@@ -110,20 +100,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
   }
 
-  Future<void> _apple() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final msg = await widget.onApple!();
-    if (mounted) {
-      setState(() {
-        _busy = false;
-        _error = msg;
-      });
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -131,35 +107,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
           children: [
-            const Text('WAKE', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+            const Text('WAKE', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
             const SizedBox(height: 6),
-            const Text('仲間と起こし合う目覚ましです。', style: TextStyle(color: AppColors.muted, fontSize: 15, fontWeight: FontWeight.w500)),
-            if (widget.onApple != null || widget.onGoogle != null) ...[
-              const SizedBox(height: 22),
-              const Text(
-                '前に使っていた人は、こちらから',
-                style: TextStyle(color: AppColors.muted, fontSize: 13, fontWeight: FontWeight.w600),
+            const Text('仲間と起こし合う目覚ましです。', style: TextStyle(color: AppColors.muted)),
+            if (widget.onGoogle != null) ...[
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(44, 48)),
+                onPressed: _busy ? null : _google,
+                icon: const Icon(Icons.login),
+                label: const Text('前に使っていた人：Googleでログイン'),
               ),
-              const SizedBox(height: 10),
-              if (widget.onApple != null)
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: Colors.black,
-                    minimumSize: const Size(44, 50),
-                    textStyle: const TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w700, fontSize: 16, letterSpacing: -0.2),
-                  ),
-                  onPressed: _busy ? null : _apple,
-                  icon: const Icon(Icons.apple, size: 24),
-                  label: const Text('Appleでログイン'),
-                ),
-              if (widget.onApple != null && widget.onGoogle != null) const SizedBox(height: 10),
-              if (widget.onGoogle != null)
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : _google,
-                  icon: const Icon(Icons.login, size: 20),
-                  label: const Text('Googleでログイン'),
-                ),
             ],
             const SizedBox(height: 28),
             TextField(
