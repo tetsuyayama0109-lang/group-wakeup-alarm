@@ -8,7 +8,7 @@ import '../theme.dart';
 Future<int?> showWakeTimePicker(BuildContext context, int initialMinute, {String title = '起きる時刻'}) {
   return showModalBottomSheet<int>(
     context: context,
-    backgroundColor: const Color(0xFF0F1E23),
+    backgroundColor: AppColors.card,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
     builder: (context) => _TimeWheelSheet(initialMinute: initialMinute, title: title),
   );

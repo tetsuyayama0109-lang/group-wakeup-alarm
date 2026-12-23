@@ -114,7 +114,7 @@ class _CallScreenState extends State<CallScreen> {
                     ValueListenableBuilder(
                       valueListenable: calls.muted,
                       builder: (context, muted, _) => RoundCallButton(
-                        color: muted ? AppColors.late : AppColors.card,
+                        color: muted ? AppColors.late : const Color(0xFF8E8E93),
                         icon: muted ? Icons.mic_off : Icons.mic,
                         label: muted ? 'ミュート中' : 'ミュート',
                         onTap: calls.toggleMute,

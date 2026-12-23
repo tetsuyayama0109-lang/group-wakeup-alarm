@@ -28,7 +28,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         onPressed: () => showModalBottomSheet<void>(
           context: context,
           isScrollControlled: true,
-          backgroundColor: const Color(0xFF0E1D22),
+          backgroundColor: AppColors.sheet,
           builder: (_) => AppScope(state: state, child: const NewRecordingSheet()),
         ),
         backgroundColor: AppColors.accent,

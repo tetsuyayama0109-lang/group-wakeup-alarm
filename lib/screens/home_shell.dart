@@ -132,9 +132,10 @@ class HomeShellState extends State<HomeShell> {
             child: Container(
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
-                color: const Color(0xF015191D),
+                color: Colors.white,
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: AppColors.cardLine),
+                border: Border.all(color: AppColors.border),
+                boxShadow: const [BoxShadow(color: Color(0x14000000), blurRadius: 20, offset: Offset(0, 4))],
               ),
               child: Row(
                 children: [
@@ -152,7 +153,7 @@ class HomeShellState extends State<HomeShell> {
                           child: Container(
                             height: 50,
                             decoration: BoxDecoration(
-                              color: i == _index ? const Color(0x145CF2D6) : Colors.transparent,
+                              color: i == _index ? const Color(0x140095F6) : Colors.transparent,
                               borderRadius: BorderRadius.circular(16),
                             ),
                             child: Column(

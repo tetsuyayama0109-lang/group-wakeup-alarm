@@ -144,8 +144,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               if (widget.onApple != null)
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: Colors.black,
+                    backgroundColor: Colors.black,
+                    foregroundColor: Colors.white,
                     minimumSize: const Size(44, 50),
                     textStyle: const TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w700, fontSize: 16, letterSpacing: -0.2),
                   ),

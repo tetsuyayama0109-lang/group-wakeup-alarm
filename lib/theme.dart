@@ -2,70 +2,71 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
-/// WAKE のデザイン：Apple（iOS）風の、静かで奥行きのある夜。
+/// WAKE のデザイン：Instagram のような、明るく清潔な白基調。
 ///
-/// 深い墨色の背景に、持ち上がったダークグレーの面（iOSの設定画面のようなグループ）、
-/// 髪の毛ほどの細い区切り線、そしてアクセントは青緑（#5CF2D6）1色だけ。
-/// 色は控えめに、余白とタイポgrafィ（字の大きさの段差）で「かっこよさ」を出す。
+/// 真っ白な背景に、髪の毛ほどの細い区切り線、丸いアバター、そして差し色は
+/// IG ブルー（#0095F6）1色だけ。グラデーションや発光は使わず、フラットに。
+/// 「起きた＝緑」「寝坊＝赤」の小さな点やリングで状態を伝える。
 abstract final class AppColors {
-  /// 画面のいちばん奥。ほぼ黒。
-  static const background = Color(0xFF060708);
+  /// 画面のいちばん奥。真っ白。
+  static const background = Color(0xFFFFFFFF);
 
-  /// 下から出る画面（モーダル）の背景。透けない。
-  static const sheet = Color(0xFF121416);
+  /// 下から出る画面（モーダル）の背景。
+  static const sheet = Color(0xFFFFFFFF);
 
-  /// 持ち上がった面（カード・セル）。黒からわずかに持ち上げたダークグレー。
-  static const card = Color(0xFF111315);
+  /// 持ち上がった面（カード・セル）。白に細いふちで分ける。
+  static const card = Color(0xFFFFFFFF);
 
-  /// 面のふち（ヘアライン）。白のごく薄いもの。
-  static const cardLine = Color(0x0FFFFFFF);
+  /// 面のふち（ヘアライン）。ごく薄いグレー。
+  static const cardLine = Color(0xFFEFEFEF);
 
-  /// 丸いアイコン（頭文字）の下地。
-  static const avatar = Color(0x14FFFFFF);
+  /// 丸いアイコン（頭文字）の下地。薄いグレー。
+  static const avatar = Color(0xFFEFEFEF);
 
-  /// 入力欄・控えめなボタンのふち。
-  static const border = Color(0x1AFFFFFF);
+  /// 入力欄・カードのふち。
+  static const border = Color(0xFFDBDBDB);
 
-  /// アクセント（青緑）。使うのは最小限に。
-  static const accent = Color(0xFF5CF2D6);
+  /// アクセント（IGブルー）。使うのは最小限に。
+  static const accent = Color(0xFF0095F6);
 
-  /// アクセントの上に乗せる文字・記号の色（濃い緑）。
-  static const onAccent = Color(0xFF042720);
+  /// アクセントの上に乗せる文字・記号の色（白）。
+  static const onAccent = Color(0xFFFFFFFF);
 
-  /// いちばん読ませたい文字。
-  static const text = Color(0xFFF2F6F5);
+  /// いちばん読ませたい文字。ほぼ黒。
+  static const text = Color(0xFF131313);
 
   /// 補助の文字（iOSのsecondary label）。
-  static const muted = Color(0xFF8A9A9C);
+  static const muted = Color(0xFF8E8E93);
 
-  static const green = Color(0xFF5CF2D6);
-  static const greenBg = Color(0x1F5CF2D6);
+  /// 起きた・成功（緑）。
+  static const green = Color(0xFF2ECC71);
+  static const greenBg = Color(0xFFE8F8EF);
 
-  /// 寝坊中・警告のピンク寄りの色。
-  static const late = Color(0xFFFF8792);
-  static const lateLine = Color(0x4DFF8792);
-  static const lateBg = Color(0x1AFF8792);
-  static const amberBg = Color(0x1AFF8792);
+  /// 寝坊中・警告の赤（IGの赤）。
+  static const late = Color(0xFFED4956);
+  static const lateLine = Color(0xFFF5B5BA);
+  static const lateBg = Color(0xFFFDECEE);
+  static const amberBg = Color(0xFFFDECEE);
 
-  static const neutralBg = Color(0x14FFFFFF);
-  static const neutralFg = Color(0xFFB7C6C7);
+  static const neutralBg = Color(0xFFEFEFEF);
+  static const neutralFg = Color(0xFF55555A);
 
-  /// 取り消しなど、気をつけてほしい操作（iOSのsystemRed寄り）。
-  static const danger = Color(0xFFFF5A5F);
-  static const answer = Color(0xFF5CF2D6);
+  /// 取り消しなど、気をつけてほしい操作（赤）。
+  static const danger = Color(0xFFED4956);
+  static const answer = Color(0xFF0095F6);
 
-  /// アラーム画面（鳴っているとき）はさらに暗く。
-  static const alarmBg = Color(0xFF05090B);
-  static const alarmCard = Color(0x14FFFFFF);
-  static const alarmMuted = Color(0xFFA6C2BF);
+  /// アラーム・通話など、明るい画面のまま。
+  static const alarmBg = Color(0xFFFFFFFF);
+  static const alarmCard = Color(0xFFF5F5F5);
+  static const alarmMuted = Color(0xFF8E8E93);
 }
 
-/// よく使う角丸・余白。iOSのグループ（角丸の大きな面）に合わせる。
+/// よく使う角丸。IGは控えめな角丸。
 abstract final class AppRadius {
-  static const card = 18.0;
-  static const button = 16.0;
-  static const field = 16.0;
-  static const sheet = 28.0;
+  static const card = 16.0;
+  static const button = 12.0;
+  static const field = 12.0;
+  static const sheet = 20.0;
   static const pill = 999.0;
 }
 
@@ -77,8 +78,7 @@ const numberFallback = ['NotoSansJP'];
 
 const _fontFamily = 'NotoSansJP';
 
-/// 画面全体の背景：ほぼ真っ黒。いちばん上にだけ、ごくわずかな青緑の明かり。
-/// 派手な光のグラデーションはやめて、硬派で静かに。
+/// 画面全体の背景：真っ白。フラットに（グラデーション・発光は使わない）。
 class GlowBackground extends StatelessWidget {
   const GlowBackground({super.key, required this.child});
 
@@ -86,29 +86,21 @@ class GlowBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          stops: [0.0, 0.3],
-          colors: [Color(0x0D5CF2D6), AppColors.background],
-        ),
-      ),
+    return ColoredBox(
+      color: AppColors.background,
       child: child,
     );
   }
 }
 
-/// すりガラスの面（iOSのマテリアル風）。背景をぼかして、うっすら明るくする。
-/// タブバーやバーで使う。
+/// すりガラスの面（バー用）。白をうっすらぼかす。
 class GlassSurface extends StatelessWidget {
   const GlassSurface({
     super.key,
     required this.child,
     this.borderRadius,
     this.blur = 24,
-    this.tint = const Color(0xCC12171A),
+    this.tint = const Color(0xF2FFFFFF),
     this.border = true,
   });
 
@@ -129,7 +121,7 @@ class GlassSurface extends StatelessWidget {
           decoration: BoxDecoration(
             color: tint,
             borderRadius: radius,
-            border: border ? Border.all(color: AppColors.cardLine) : null,
+            border: border ? Border.all(color: AppColors.border) : null,
           ),
           child: child,
         ),
@@ -139,18 +131,18 @@ class GlassSurface extends StatelessWidget {
 }
 
 ThemeData buildTheme() {
-  const scheme = ColorScheme.dark(
+  const scheme = ColorScheme.light(
     primary: AppColors.accent,
     onPrimary: AppColors.onAccent,
     secondary: AppColors.accent,
     surface: AppColors.card,
     onSurface: AppColors.text,
-    surfaceContainerHighest: AppColors.card,
+    surfaceContainerHighest: Color(0xFFFAFAFA),
     outline: AppColors.border,
     error: AppColors.danger,
   );
 
-  // iOS風の字の段差。本文は少しゆったり、見出しは太く詰める。
+  // 字の段差。本文は少しゆったり、見出しは太く詰める。
   const textTheme = TextTheme(
     displaySmall: TextStyle(fontFamily: _fontFamily, fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: -0.5, height: 1.1, color: AppColors.text),
     headlineMedium: TextStyle(fontFamily: _fontFamily, fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.4, height: 1.15, color: AppColors.text),
@@ -163,15 +155,15 @@ ThemeData buildTheme() {
   );
 
   final base = ThemeData(
-    brightness: Brightness.dark,
+    brightness: Brightness.light,
     useMaterial3: true,
     fontFamily: _fontFamily,
     scaffoldBackgroundColor: Colors.transparent,
     colorScheme: scheme,
     textTheme: textTheme,
-    // Apple風に、押したときの波紋（リップル）は出さない。
+    // 押したときの波紋（リップル）は出さない。
     splashFactory: NoSplash.splashFactory,
-    highlightColor: const Color(0x0FFFFFFF),
+    highlightColor: const Color(0x0D000000),
   );
 
   return base.copyWith(
@@ -184,32 +176,32 @@ ThemeData buildTheme() {
       centerTitle: false,
       titleTextStyle: TextStyle(
         fontFamily: _fontFamily,
-        fontSize: 20,
+        fontSize: 22,
         fontWeight: FontWeight.w800,
-        letterSpacing: -0.3,
+        letterSpacing: -0.4,
         color: AppColors.text,
       ),
     ),
-    // 主ボタン：青緑のべた塗り、角丸、太字。
+    // 主ボタン：IGブルーのべた塗り、白文字、控えめな角丸。
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: AppColors.accent,
         foregroundColor: AppColors.onAccent,
-        disabledBackgroundColor: const Color(0x335CF2D6),
-        disabledForegroundColor: const Color(0x66042720),
+        disabledBackgroundColor: const Color(0xFFB2E0FB),
+        disabledForegroundColor: Colors.white,
         minimumSize: const Size(44, 50),
         elevation: 0,
         textStyle: const TextStyle(fontFamily: _fontFamily, fontWeight: FontWeight.w800, fontSize: 16, letterSpacing: -0.2),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.button)),
       ),
     ),
-    // 副ボタン：透明に細い枠だけ（ゴースト）。硬派に。
+    // 副ボタン：IG風の薄いグレーのべた塗り。
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: AppColors.text,
         minimumSize: const Size(44, 50),
-        backgroundColor: Colors.transparent,
-        side: const BorderSide(color: Color(0x1AFFFFFF)),
+        backgroundColor: AppColors.neutralBg,
+        side: BorderSide.none,
         textStyle: const TextStyle(fontFamily: _fontFamily, fontWeight: FontWeight.w700, fontSize: 15, letterSpacing: -0.2),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.button)),
       ),
@@ -222,10 +214,10 @@ ThemeData buildTheme() {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.button)),
       ),
     ),
-    // 入力欄：ふち線ではなく、うっすら明るい面。フォーカスで青緑の細い線。
+    // 入力欄：うっすらグレーの面＋細いふち。フォーカスで青い線。
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: const Color(0x0DFFFFFF),
+      fillColor: const Color(0xFFFAFAFA),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       hintStyle: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w500),
       labelStyle: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600),
@@ -236,7 +228,7 @@ ThemeData buildTheme() {
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.field),
-        borderSide: const BorderSide(color: AppColors.cardLine),
+        borderSide: const BorderSide(color: AppColors.border),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.field),
@@ -261,27 +253,27 @@ ThemeData buildTheme() {
     switchTheme: SwitchThemeData(
       thumbColor: const WidgetStatePropertyAll(Colors.white),
       trackColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? AppColors.accent : const Color(0x33FFFFFF),
+        (s) => s.contains(WidgetState.selected) ? AppColors.accent : const Color(0xFFD1D1D6),
       ),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
     iconTheme: const IconThemeData(color: AppColors.text),
     snackBarTheme: SnackBarThemeData(
-      backgroundColor: const Color(0xF2232A2E),
+      backgroundColor: const Color(0xFF262626),
       contentTextStyle: const TextStyle(
         fontFamily: _fontFamily,
-        color: AppColors.text,
+        color: Colors.white,
         fontWeight: FontWeight.w600,
         fontSize: 14,
       ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       behavior: SnackBarBehavior.floating,
       insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: AppColors.sheet,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.sheet)),
       titleTextStyle: const TextStyle(fontFamily: _fontFamily, fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.text),
       contentTextStyle: const TextStyle(fontFamily: _fontFamily, fontSize: 15, fontWeight: FontWeight.w500, height: 1.4, color: AppColors.neutralFg),
     ),
@@ -292,7 +284,7 @@ ThemeData buildTheme() {
         borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.sheet)),
       ),
       showDragHandle: true,
-      dragHandleColor: Color(0x33FFFFFF),
+      dragHandleColor: Color(0xFFD1D1D6),
     ),
   );
 }

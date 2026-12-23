@@ -176,7 +176,7 @@ class _Bubble extends StatelessWidget {
       );
     }
     final mine = message.from == state.myId;
-    final bg = mine ? AppColors.accent : const Color(0x14FFFFFF);
+    final bg = mine ? AppColors.accent : AppColors.neutralBg;
     final fg = mine ? AppColors.onAccent : AppColors.text;
     final audio = message.audio;
     final body = message.kind == ChatKind.voice

@@ -20,19 +20,11 @@ class Avatar extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        gradient: highlight
-            ? const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF7CFFE6), Color(0xFF3FD9BE)],
-              )
-            : null,
-        color: highlight ? null : AppColors.avatar,
+        color: highlight ? AppColors.accent : AppColors.avatar,
         shape: BoxShape.circle,
         border: ringed
-            ? Border.all(color: AppColors.danger, width: 2)
-            : Border.all(color: highlight ? Colors.transparent : AppColors.cardLine),
-        boxShadow: highlight ? const [BoxShadow(color: Color(0x665CF2D6), blurRadius: 18, spreadRadius: -2)] : null,
+            ? Border.all(color: AppColors.late, width: 2.5)
+            : Border.all(color: highlight ? Colors.transparent : AppColors.border),
       ),
       child: Text(
         label,
@@ -57,8 +49,8 @@ class StatusPill extends StatelessWidget {
     final (label, dot) = switch (status) {
       WakeStatus.awake => ('起きた', AppColors.accent),
       WakeStatus.sleeping => ('寝坊中', AppColors.late),
-      WakeStatus.beforeAlarm => ('アラーム前', const Color(0xFF4A5254)),
-      WakeStatus.noRecord => ('記録なし', const Color(0xFF4A5254)),
+      WakeStatus.beforeAlarm => ('アラーム前', const Color(0xFFC7C7CC)),
+      WakeStatus.noRecord => ('記録なし', const Color(0xFFC7C7CC)),
     };
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -132,7 +124,7 @@ class AppCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: background ?? AppColors.card,
         borderRadius: BorderRadius.circular(AppRadius.card),
-        border: Border.all(color: borderColor ?? AppColors.cardLine),
+        border: Border.all(color: borderColor ?? AppColors.border),
       ),
       child: child,
     );
@@ -164,7 +156,7 @@ class InsetGroup extends StatelessWidget {
           decoration: BoxDecoration(
             color: AppColors.card,
             borderRadius: BorderRadius.circular(AppRadius.card),
-            border: Border.all(color: AppColors.cardLine),
+            border: Border.all(color: AppColors.border),
           ),
           child: Column(
             children: [
@@ -205,9 +197,8 @@ class SegmentTabs extends StatelessWidget {
       height: 44,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: const Color(0x14000000),
+        color: AppColors.neutralBg,
         borderRadius: BorderRadius.circular(AppRadius.button),
-        border: Border.all(color: AppColors.cardLine),
       ),
       child: Stack(
         children: [
@@ -218,10 +209,11 @@ class SegmentTabs extends StatelessWidget {
             child: FractionallySizedBox(
               widthFactor: n == 0 ? 1 : 1 / n,
               child: Container(
+                margin: const EdgeInsets.all(1),
                 decoration: BoxDecoration(
-                  color: const Color(0x1FFFFFFF),
+                  color: Colors.white,
                   borderRadius: BorderRadius.circular(AppRadius.button - 4),
-                  border: Border.all(color: const Color(0x14FFFFFF)),
+                  boxShadow: const [BoxShadow(color: Color(0x1A000000), blurRadius: 4, offset: Offset(0, 1))],
                 ),
               ),
             ),
@@ -344,7 +336,7 @@ class _RingPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final stroke = size.width * 0.026;
+    final stroke = size.width * 0.03;
     final rect = Offset.zero & size;
     final arcRect = rect.deflate(stroke * 1.6);
     canvas.drawArc(
@@ -356,26 +348,15 @@ class _RingPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke
         ..strokeCap = StrokeCap.round
-        ..color = const Color(0x0FFFFFFF),
+        ..color = AppColors.cardLine,
     );
     if (value <= 0) return;
     final sweep = 6.2832 * value;
-    final glow = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke * 2.2
-      ..strokeCap = StrokeCap.round
-      ..color = const Color(0x335CF2D6)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
     final line = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.round
-      ..shader = const SweepGradient(
-        startAngle: 0,
-        endAngle: 6.2832,
-        colors: [Color(0xFF3FD9BE), Color(0xFF7CFFE6), Color(0xFF3FD9BE)],
-      ).createShader(arcRect);
-    canvas.drawArc(arcRect, -1.5708, sweep, false, glow);
+      ..color = AppColors.accent;
     canvas.drawArc(arcRect, -1.5708, sweep, false, line);
   }
 

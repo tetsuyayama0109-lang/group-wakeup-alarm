@@ -99,7 +99,7 @@ class GroupScreen extends StatelessWidget {
                       minimumSize: const Size(44, 36),
                       backgroundColor: Colors.transparent,
                       foregroundColor: AppColors.accent,
-                      side: const BorderSide(color: Color(0x885CF2D6)),
+                      side: const BorderSide(color: AppColors.accent),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
                     icon: const Icon(Icons.person_add_alt_1, size: 18),
@@ -481,7 +481,7 @@ class _ReceivedVoices extends StatelessWidget {
               trailing: FilledButton.icon(
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.accent,
-                  foregroundColor: Colors.black,
+                  foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   minimumSize: const Size(0, 36),
                 ),
@@ -769,8 +769,8 @@ class _AccountCardState extends State<_AccountCard> {
                 Expanded(
                   child: FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: Colors.black,
+                      backgroundColor: Colors.black,
+                      foregroundColor: Colors.white,
                       textStyle: const TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w700, fontSize: 14),
                     ),
                     onPressed: _busy ? null : () => _run(AppleAuth.link),
