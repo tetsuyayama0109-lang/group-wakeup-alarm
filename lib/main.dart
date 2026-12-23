@@ -4,6 +4,7 @@ import 'audio/walkie.dart';
 
 import 'auth/apple_auth.dart';
 import 'auth/google_auth.dart';
+import 'audio/native_alarm.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -116,7 +117,12 @@ class _LiveAppState extends State<LiveApp> {
       final r = await FirestoreBackend.restore();
       final b = r.backend;
       // 前からの人：アラームをまだ一度も決めていなければ、最後に開いていたグループをオンにする
-      if (b != null) await FirestoreBackend.ensureAlarmGroup(r.uid, b.groupId);
+      if (b != null) {
+        await FirestoreBackend.ensureAlarmGroup(r.uid, b.groupId);
+      } else {
+        // 閉じている間にグループが削除されていたら、端末に残ったアラームを消す
+        const NativeAlarm().cancel();
+      }
       setState(() {
         _uid = r.uid;
         _error = null;
@@ -142,7 +148,13 @@ class _LiveAppState extends State<LiveApp> {
 
   /// 本番の状態を作る。本物の通話と、iPhoneの着信画面、一覧に戻る操作もここでつなぐ。
   AppState _live(FirestoreBackend b) {
-    final state = AppState.live(b, walkie: _walkie)..groups = GroupActions(showList: _showList);
+    final state = AppState.live(b, walkie: _walkie);
+    state.groups = GroupActions(
+      showList: _showList,
+      onClosed: (notice) {
+        if (identical(_state, state)) _showList(notice);
+      },
+    );
     final calls = CallService(FirebaseFirestore.instance, b.uid, b.groupId);
     state.calls = calls;
     state.live = LiveTalk(FirebaseFirestore.instance, b.uid, b.groupId);
@@ -157,16 +169,20 @@ class _LiveAppState extends State<LiveApp> {
     final close = _takeOpen();
     setState(() {
       _state = _live(b);
+      _notice = null;
       _hasGroups = true;
       _addMode = null;
     });
     close();
   }
 
+  /// 一覧に戻ったときに出すお知らせ。
+  String? _notice;
+
   /// ホームを閉じて、グループの一覧に戻る。
-  void _showList() {
+  void _showList([String? notice]) {
     final close = _takeOpen();
-    setState(() {});
+    setState(() => _notice = notice);
     close();
   }
 
@@ -246,11 +262,18 @@ class _LiveAppState extends State<LiveApp> {
       );
     } else if (_hasGroups) {
       home = GroupListScreen(
+        notice: _notice,
         load: () => FirestoreBackend.groupSummaries(uid),
         onOpen: (id) async => _enter(await FirestoreBackend.open(uid, id)),
         onAlarm: (id) => FirestoreBackend.setAlarmGroupFor(uid, id),
-        onCreate: () => setState(() => _addMode = 0),
-        onJoin: () => setState(() => _addMode = 1),
+        onCreate: () => setState(() {
+          _addMode = 0;
+          _notice = null;
+        }),
+        onJoin: () => setState(() {
+          _addMode = 1;
+          _notice = null;
+        }),
         onFeedback: (text) async {
           try {
             await FirestoreBackend.sendFeedbackFor(uid, text);

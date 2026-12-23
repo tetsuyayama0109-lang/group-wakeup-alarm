@@ -21,7 +21,11 @@ class GroupListScreen extends StatefulWidget {
     required this.onJoin,
     this.onFeedback,
     this.network,
+    this.notice,
   });
+
+  /// 開いたときに一度だけ出すお知らせ（「グループを抜けました」など）。
+  final String? notice;
 
   /// 通信がつながった・切れたの知らせ（テスト用。ふだんは端末の状態を使う）。
   final Stream<bool>? network;
@@ -57,6 +61,11 @@ class _GroupListScreenState extends State<GroupListScreen> {
   void initState() {
     super.initState();
     _reload();
+    if (widget.notice case final notice?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showToast(context, notice);
+      });
+    }
     // 通信が戻ったら、自分で「もう一度試す」を押さなくても読み直す
     _network = (widget.network ?? networkChanges).listen((on) {
       if (on) _reload();

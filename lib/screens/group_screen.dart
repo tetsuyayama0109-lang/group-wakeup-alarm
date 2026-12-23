@@ -11,6 +11,7 @@ import '../theme.dart';
 import '../widgets/time_wheel.dart';
 import '../widgets/common.dart';
 import '../widgets/feedback_sheet.dart';
+import '../widgets/group_exit.dart';
 import '../widgets/talk_button.dart';
 import 'alarm_screen.dart';
 import 'direct_walkie.dart';
@@ -160,6 +161,8 @@ class GroupScreen extends StatelessWidget {
             if (state.backend != null) ...[
               const SizedBox(height: 8),
               Center(child: FeedbackButton(send: state.sendFeedback)),
+              const SizedBox(height: 16),
+              const GroupExitButtons(),
             ],
             if (state.backend == null) ...[
               const SizedBox(height: 12),

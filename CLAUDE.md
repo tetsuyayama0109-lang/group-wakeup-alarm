@@ -20,6 +20,7 @@
 アプリ名は **WAKE**（表示名だけ。バンドルID・パッケージ名・URLは元のまま）。
 
 - グループで起床状況を共有する（起きた／まだ寝てる／アラーム前）。グループ定員30人、複数グループに入れる。グループ共通の起床時刻あり。
+- グループは抜けられる（だれでも）・削除できる（作った人＝`memberIds` の先頭だけ。抜けたら次に入った人）。残ったデータは Cloud Functions の `cleanupGroup` / `cleanupMember` が消す。
 - 寝ている人に**声**を送る。アラーム時刻に鳴るのは自分で設定した目覚まし音で固定。鳴っている最中・スヌーズ中に届いた声は1回流してから目覚まし音に戻る。
 - 録音ライブラリ：グループの標準目覚まし音に設定／個人に送る。
 - **トランシーバー**（Push to Talk）：1回押すと流し続けるリアルタイム（WebRTC）、相手は「話し返す」で双方向。メンバーごとの「電話」ボタンは個人あてトランシーバー、シートから「通話にする」で普通の電話にもできる。
@@ -38,7 +39,7 @@
   - 認証：匿名 + Google。
   - 声（30秒まで・WAV 16kHz、録音時にこだま・雑音消しと音量調整）は Cloud Storage を使わず **Firestore に Blob で保存**。
   - 通知：Cloud Functions（`functions/index.js`, Node 22）が Firestore の書き込みをきっかけに送る。Web の届け先は `users/{uid}.webTokens`。
-  - セキュリティルール：`firestore.rules`（テストは `test_rules/`）。
+  - セキュリティルール：`firestore.rules`（テストは `test_rules/`。PRで自動で動く `rules-test.yml`）。
 - 主なフォルダ：
   ```
   lib/main.dart        入口（--dart-define=DEMO=true でFirebaseなしの仮データ起動）
@@ -104,6 +105,7 @@ cd test_rules && npm install && npm test   # ルールのテスト（Node.js と
 - Cloud Functions の初回公開は、権限（Eventarc）が行き渡るまで数分待って再実行が必要だった。
 - Android の APK ビルドで Maven Central が 429 を返すことがある → 少し待って再試行。
 - Wi-Fi とモバイル通信が切りかわると、WebRTC の道が切れ、Firestore への書き込みの返事も返ってこない → 声の道は `lib/calls/peer_link.dart` が最大30秒つなぎ直す（説明書きは候補と同じ場所に `no` を付けて送る）。通話を終える・話し終えるなどの片づけでは、書き込みの返事を `await` で待たない。
+- ルールの変更は `main` に入るまで本番に反映されない。お試しURLも本番のルールで動くので、ルールを足した機能（グループを抜けるなど）はマージ後に本番で確かめる。
 - 直接つながらない回線用の TURN サーバーは未導入。アプリは Firestore の `config/ice` から読むようにしてあるので、持ち主がTURNのアカウントを作ったら、そこに入れるだけで使える（アカウント作成は持ち主に相談）。
 
 ## 残っている作業

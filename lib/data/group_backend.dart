@@ -184,6 +184,15 @@ abstract class GroupBackend {
 
   /// アラームをオンにするグループ。null ならどのグループもオフ。
   Future<void> setAlarmGroup(String? groupId);
+
+  /// グループを削除できる人（作った人。抜けたら次に入った人）。グループがなくなった・自分が外れたら null。
+  Stream<String?> groupOwner();
+
+  /// グループを抜ける。最後の1人なら、グループごと削除する。
+  Future<void> leaveGroup(String myName);
+
+  /// グループを全員分まとめて削除する（作った人だけ）。
+  Future<void> deleteGroup();
 }
 
 /// 1日1回の「起きた」記録。
