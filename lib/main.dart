@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'audio/walkie.dart';
 
 import 'auth/google_auth.dart';
@@ -13,12 +15,14 @@ import 'calls/callkit.dart';
 import 'calls/live_talk.dart';
 import 'data/firestore_backend.dart';
 import 'firebase_options.dart';
+import 'platform/network.dart';
 import 'push/push.dart';
 import 'screens/group_list_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/onboarding_screen.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
+import 'widgets/offline_banner.dart';
 
 /// `--dart-define=DEMO=true` で起動すると、Firebaseを使わず仮データで動く。
 const _demo = bool.fromEnvironment('DEMO');
@@ -61,7 +65,7 @@ class GroupWakeupApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
         locale: const Locale('ja'),
-        builder: (context, child) => GlowBackground(child: child!),
+        builder: (context, child) => GlowBackground(child: OfflineBanner(child: child!)),
         home: const HomeShell(),
       ),
     );
@@ -80,10 +84,15 @@ class _LiveAppState extends State<LiveApp> {
   String? _uid;
   AppState? _state;
   Object? _error;
+  StreamSubscription<bool>? _network;
 
   @override
   void initState() {
     super.initState();
+    // 通信が切れていて始められなかったときは、戻ったら自動でやり直す
+    _network = networkChanges.listen((on) {
+      if (on && _error != null) _restore();
+    });
     GoogleAuth.accountChanged.addListener(_onAccountChanged);
     _restore();
   }
@@ -176,6 +185,7 @@ class _LiveAppState extends State<LiveApp> {
   @override
   void dispose() {
     GoogleAuth.accountChanged.removeListener(_onAccountChanged);
+    _network?.cancel();
     _takeOpen()();
     super.dispose();
   }
@@ -255,7 +265,7 @@ class _LiveAppState extends State<LiveApp> {
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       locale: const Locale('ja'),
-      builder: (context, child) => GlowBackground(child: child!),
+      builder: (context, child) => GlowBackground(child: OfflineBanner(child: child!)),
       home: home,
     );
   }

@@ -103,6 +103,7 @@ cd test_rules && npm install && npm test   # ルールのテスト（Node.js と
 - iPhone Safari：音声セッションが `playback` だとマイクが使えない → 録音中だけ `play-and-record`。聞くだけのiPhoneは相手の声が小さい → 消音audio要素＋AudioContextで増幅。ホーム画面から開いたときに音が出ない問題も対策済み。
 - Cloud Functions の初回公開は、権限（Eventarc）が行き渡るまで数分待って再実行が必要だった。
 - Android の APK ビルドで Maven Central が 429 を返すことがある → 少し待って再試行。
+- Wi-Fi とモバイル通信が切りかわると、WebRTC の道が切れ、Firestore への書き込みの返事も返ってこない → 声の道は `lib/calls/peer_link.dart` が最大30秒つなぎ直す（説明書きは候補と同じ場所に `no` を付けて送る）。通話を終える・話し終えるなどの片づけでは、書き込みの返事を `await` で待たない。
 - 直接つながらない回線用の TURN サーバーは未導入。アプリは Firestore の `config/ice` から読むようにしてあるので、持ち主がTURNのアカウントを作ったら、そこに入れるだけで使える（アカウント作成は持ち主に相談）。
 
 ## 残っている作業

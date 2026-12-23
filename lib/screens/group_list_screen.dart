@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/group_backend.dart';
+import '../platform/network.dart';
 import '../state/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -17,7 +20,11 @@ class GroupListScreen extends StatefulWidget {
     required this.onCreate,
     required this.onJoin,
     this.onFeedback,
+    this.network,
   });
+
+  /// 通信がつながった・切れたの知らせ（テスト用。ふだんは端末の状態を使う）。
+  final Stream<bool>? network;
 
   /// 一覧と自分の設定を読み込む。
   final Future<({List<GroupSummary> groups, MySettings settings})> Function() load;
@@ -44,11 +51,22 @@ class _GroupListScreenState extends State<GroupListScreen> {
   String? _alarmGroupId;
   bool _failed = false;
   String? _opening;
+  StreamSubscription<bool>? _network;
 
   @override
   void initState() {
     super.initState();
     _reload();
+    // 通信が戻ったら、自分で「もう一度試す」を押さなくても読み直す
+    _network = (widget.network ?? networkChanges).listen((on) {
+      if (on) _reload();
+    });
+  }
+
+  @override
+  void dispose() {
+    _network?.cancel();
+    super.dispose();
   }
 
   Future<void> _reload() async {
@@ -106,7 +124,8 @@ class _GroupListScreenState extends State<GroupListScreen> {
               const SizedBox(height: 2),
               const Text('グループを選んでください', style: TextStyle(color: AppColors.muted, fontSize: 13)),
               const SizedBox(height: 16),
-              if (_failed)
+              // 前に読み込んだ一覧があれば、通信が切れても消さずに出しておく
+              if (_failed && groups == null)
                 AppCard(
                   child: Column(
                     children: [

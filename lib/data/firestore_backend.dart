@@ -366,8 +366,12 @@ class FirestoreBackend implements GroupBackend {
           wokeToday: woke,
           myMinute: mine,
         );
+      } on FirebaseException catch (e) {
+        // 抜けたグループなどは飛ばす。通信のせいで読めないときは、一覧から消さずに失敗として伝える
+        if (e.code == 'permission-denied' || e.code == 'not-found') return null;
+        rethrow;
       } catch (_) {
-        return null; // 抜けたグループなどは飛ばす
+        return null; // 形の合わない古い記録も飛ばす
       }
     }
 

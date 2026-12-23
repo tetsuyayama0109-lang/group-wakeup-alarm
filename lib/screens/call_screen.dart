@@ -65,6 +65,7 @@ class _CallScreenState extends State<CallScreen> {
       CallPhase.ringing => '呼び出し中…（相手のスマホが鳴っています）',
       CallPhase.connecting => 'つないでいます…',
       CallPhase.connected => '通話中',
+      CallPhase.reconnecting => '電波が切れました。つなぎ直しています…',
       CallPhase.ended => '通話が終わりました',
     };
   }
@@ -100,7 +101,7 @@ class _CallScreenState extends State<CallScreen> {
                   textAlign: TextAlign.center,
                   style: TextStyle(color: AppColors.muted, fontSize: 13),
                 )
-              else if (!connected)
+              else if (!connected && calls.phase.value != CallPhase.reconnecting)
                 const Text(
                   '相手が出たら話せます。1分出なければ終わります',
                   textAlign: TextAlign.center,
