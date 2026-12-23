@@ -147,7 +147,9 @@ class _WorldScreenState extends State<WorldScreen> {
                       decoration: const InputDecoration(
                         hintText: 'みんなにひとこと',
                         counterText: '',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(22))),
+                        border: roundInputBorder,
+                        enabledBorder: roundInputBorder,
+                        focusedBorder: roundInputBorder,
                         contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                       ),
                     ),

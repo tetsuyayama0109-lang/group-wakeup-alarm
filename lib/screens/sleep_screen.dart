@@ -108,6 +108,7 @@ class _SleepScreenState extends State<SleepScreen> {
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
                       onPressed: () {
                         state.voice.unlock();
                         state.ringOnce();

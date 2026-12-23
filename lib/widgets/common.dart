@@ -190,27 +190,32 @@ class SegmentTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 8,
-      children: [
-        for (var i = 0; i < labels.length; i++)
-          Semantics(
-            selected: i == selected,
-            button: true,
-            child: TextButton(
-              onPressed: () => onSelect(i),
-              style: TextButton.styleFrom(
-                minimumSize: const Size(44, 38),
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                backgroundColor: i == selected ? AppColors.accent : AppColors.avatar,
-                foregroundColor: i == selected ? AppColors.onAccent : AppColors.text,
-                textStyle: const TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w700, fontSize: 14),
-                shape: const StadiumBorder(),
+    // 数が多いときは、1段におさまるように詰める
+    final many = labels.length > 3;
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        spacing: many ? 6 : 8,
+        children: [
+          for (var i = 0; i < labels.length; i++)
+            Semantics(
+              selected: i == selected,
+              button: true,
+              child: TextButton(
+                onPressed: () => onSelect(i),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(44, 38),
+                  padding: EdgeInsets.symmetric(horizontal: many ? 9 : 18),
+                  backgroundColor: i == selected ? AppColors.accent : AppColors.avatar,
+                  foregroundColor: i == selected ? AppColors.onAccent : AppColors.text,
+                  textStyle: const TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w700, fontSize: 14),
+                  shape: const StadiumBorder(),
+                ),
+                child: Text(labels[i]),
               ),
-              child: Text(labels[i]),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }

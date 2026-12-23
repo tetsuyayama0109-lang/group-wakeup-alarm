@@ -128,14 +128,9 @@ class _ChatScreenState extends State<ChatScreen> {
                         hintText: 'メッセージ',
                         filled: true,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(22),
-                          borderSide: BorderSide.none,
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(22),
-                          borderSide: BorderSide.none,
-                        ),
+                        border: roundInputBorder,
+                        enabledBorder: roundInputBorder,
+                        focusedBorder: roundInputBorder,
                       ),
                     ),
                   ),

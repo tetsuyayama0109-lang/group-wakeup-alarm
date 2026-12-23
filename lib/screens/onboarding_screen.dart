@@ -123,7 +123,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             TextField(
               controller: _name,
               onChanged: _clearError,
-              decoration: const InputDecoration(labelText: 'あなたの名前', border: OutlineInputBorder()),
+              decoration: const InputDecoration(labelText: 'あなたの名前'),
             ),
             const SizedBox(height: 16),
             Material(
@@ -156,14 +156,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               TextField(
                 controller: _group,
                 onChanged: _clearError,
-                decoration: const InputDecoration(labelText: 'グループ名（例：朝活チーム）', border: OutlineInputBorder()),
+                decoration: const InputDecoration(labelText: 'グループ名（例：朝活チーム）'),
               )
             else
               TextField(
                 controller: _code,
                 onChanged: _clearError,
                 textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(labelText: '招待コード（6文字）', border: OutlineInputBorder()),
+                decoration: const InputDecoration(labelText: '招待コード（6文字）'),
               ),
             if (_error != null) ...[
               const SizedBox(height: 12),

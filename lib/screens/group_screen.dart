@@ -826,7 +826,7 @@ class _AccountCardState extends State<_AccountCard> {
               ),
             ),
             const SizedBox(width: 8),
-            FilledButton(
+            OutlinedButton(
               onPressed: _busy
                   ? null
                   : () async {

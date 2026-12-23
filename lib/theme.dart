@@ -50,6 +50,12 @@ Color coverColor(String name) {
   return _covers[h % _covers.length];
 }
 
+/// メッセージを書く、丸い入力らん。
+const roundInputBorder = OutlineInputBorder(
+  borderRadius: BorderRadius.all(Radius.circular(24)),
+  borderSide: BorderSide.none,
+);
+
 /// 数字用の文字（時刻など）。
 const numberFont = 'NotoSansJP';
 
@@ -107,8 +113,10 @@ ThemeData buildTheme() {
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
       fillColor: AppColors.avatar,
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide.none),
-      focusedBorder: OutlineInputBorder(
+      floatingLabelStyle: const TextStyle(color: AppColors.muted),
+      // 線だけの枠にすると、小さくなった項目名が箱の中におさまる
+      border: UnderlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide.none),
+      focusedBorder: UnderlineInputBorder(
         borderRadius: BorderRadius.circular(6),
         borderSide: const BorderSide(color: AppColors.text, width: 2),
       ),

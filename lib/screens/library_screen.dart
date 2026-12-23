@@ -226,7 +226,7 @@ class _NewRecordingSheetState extends State<NewRecordingSheet> {
           const SizedBox(height: 16),
           TextField(
             controller: _title,
-            decoration: const InputDecoration(labelText: 'タイトル（例：おはよう！起きて〜）', border: OutlineInputBorder()),
+            decoration: const InputDecoration(labelText: 'タイトル（例：おはよう！起きて〜）'),
           ),
           const SizedBox(height: 20),
           Center(child: VoiceRecorder(size: 120, controller: _rec)),
