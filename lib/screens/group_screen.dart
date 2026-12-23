@@ -2,7 +2,6 @@ import 'package:share_plus/share_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../auth/apple_auth.dart';
 import '../auth/google_auth.dart';
 import '../push/push.dart';
 import '../state/app_state.dart';
@@ -722,7 +721,7 @@ class _NotifyCardState extends State<_NotifyCard> {
   }
 }
 
-/// Apple / Googleアカウントとつなぐ案内。どちらかとつないだら出さない。
+/// Googleアカウントとつなぐ案内。つないだら出さない。
 class _AccountCard extends StatefulWidget {
   const _AccountCard();
 
@@ -733,60 +732,36 @@ class _AccountCard extends StatefulWidget {
 class _AccountCardState extends State<_AccountCard> {
   bool _busy = false;
 
-  Future<void> _run(Future<String> Function() link) async {
-    setState(() => _busy = true);
-    final msg = await link();
-    if (!mounted) return;
-    setState(() => _busy = false);
-    showToast(context, msg);
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    if (state.backend == null || GoogleAuth.linked || AppleAuth.linked) return const SizedBox.shrink();
+    if (state.backend == null || GoogleAuth.linked) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+        child: Row(
           children: [
-            Row(
-              children: const [
-                Icon(Icons.account_circle_outlined, color: AppColors.accent),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'アカウントとつなぐと、Safariでもホーム画面のWAKEでも、別のスマホでも同じグループで使えます',
-                    style: TextStyle(color: AppColors.text, fontSize: 13, height: 1.5),
-                  ),
-                ),
-              ],
+            const Icon(Icons.account_circle_outlined, color: AppColors.accent),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Text(
+                'Googleとつなぐと、Safariでもホーム画面のWAKEでも、別のスマホでも同じグループで使えます',
+                style: TextStyle(color: AppColors.text, fontSize: 13, height: 1.5),
+              ),
             ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: Colors.black,
-                      textStyle: const TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w700, fontSize: 14),
-                    ),
-                    onPressed: _busy ? null : () => _run(AppleAuth.link),
-                    icon: const Icon(Icons.apple, size: 20),
-                    label: const Text('Appleとつなぐ'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _busy ? null : () => _run(GoogleAuth.link),
-                    icon: const Icon(Icons.login, size: 18),
-                    label: const Text('Googleとつなぐ'),
-                  ),
-                ),
-              ],
+            const SizedBox(width: 8),
+            FilledButton(
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      setState(() => _busy = true);
+                      final msg = await GoogleAuth.link();
+                      if (!context.mounted) return;
+                      setState(() => _busy = false);
+                      showToast(context, msg);
+                    },
+              child: const Text('つなぐ'),
             ),
           ],
         ),
