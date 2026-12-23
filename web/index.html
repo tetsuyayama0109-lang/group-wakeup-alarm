@@ -63,6 +63,10 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script>
+    // アイコンの文字は、使う絵が増えるたびに中身が変わる。前の版を覚えたままだと新しい絵が出ないので、毎回確かめる
+    fetch('assets/fonts/MaterialIcons-Regular.otf', { cache: 'no-cache' }).catch(function () {});
+  </script>
   <script src="flutter_bootstrap.js" async></script>
   <script>
     // アプリの画面が出たら「読み込み中…」を消す
