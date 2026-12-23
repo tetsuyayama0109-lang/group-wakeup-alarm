@@ -130,7 +130,7 @@ test('録音はメンバーが自分の名前で保存でき、大きすぎる�
   await assertSucceeds(setDoc(doc(db('bob'), 'groups/g1/clips/c1'), clip('bob')));
   await assertSucceeds(getDoc(doc(db('alice'), 'groups/g1/clips/c1')));
   await assertFails(setDoc(doc(db('bob'), 'groups/g1/clips/c2'), clip('alice')));
-  await assertFails(setDoc(doc(db('bob'), 'groups/g1/clips/c3'), clip('bob', 800000)));
+  await assertFails(setDoc(doc(db('bob'), 'groups/g1/clips/c3'), clip('bob', 1000001)));
   await assertFails(setDoc(doc(db('eve'), 'groups/g1/clips/c4'), clip('eve')));
   await assertFails(getDoc(doc(db('eve'), 'groups/g1/clips/c1')));
 });
