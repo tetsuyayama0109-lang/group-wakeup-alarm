@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -87,12 +88,20 @@ void main() {
     expect(s.me.icon, isNull);
   });
 
-  testWidgets('写真を選ばずにやめたら何も変わらず、使えない写真なら理由を出す', (tester) async {
+  testWidgets('写真を選ばずにやめたら何も変わらない', (tester) async {
     final s = await open(tester);
     await tapOn(tester, find.text('写真を選ぶ'));
     expect(find.text('写真を選ぶ'), findsOneWidget);
     expect(find.textContaining('使えませんでした'), findsNothing);
     expect(s.me.icon, isNull);
+  });
+
+  testWidgets('写真を選ぶ画面から返事がなくても、絵を選んで保存できる', (tester) async {
+    final s = await open(tester, pickPhoto: () => Completer<Uint8List?>().future);
+    await tapOn(tester, find.text('写真を選ぶ'));
+    await tapOn(tester, find.byKey(const ValueKey('symbol-star')));
+    await tapOn(tester, find.text('これにする'));
+    expect(s.me.icon?.symbol, 'star');
   });
 
   testWidgets('写真が開けなければ、シートの中に理由を出す', (tester) async {

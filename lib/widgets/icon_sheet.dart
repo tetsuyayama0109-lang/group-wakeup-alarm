@@ -50,15 +50,15 @@ class _IconSheetState extends State<_IconSheet> {
   String? _error;
 
   Future<void> _photo() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    setState(() => _error = null);
     MemberIcon? picked;
     String? error;
     try {
       final bytes = await widget.pickPhoto();
-      if (bytes != null) picked = MemberIcon(photo: await squareJpeg(bytes));
+      if (bytes == null || !mounted) return;
+      // 選んでいる間は止めない（古いiPhoneは、選ばずに閉じても知らせてくれない）
+      setState(() => _loading = true);
+      picked = MemberIcon(photo: await squareJpeg(bytes));
     } catch (_) {
       error = 'この写真は使えませんでした。別の写真を選んでください';
     }
