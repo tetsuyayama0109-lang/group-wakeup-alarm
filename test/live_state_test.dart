@@ -7,6 +7,8 @@ import 'package:group_wakeup/audio/voice_io.dart';
 import 'package:group_wakeup/data/group_backend.dart';
 import 'package:group_wakeup/state/app_state.dart';
 import 'package:group_wakeup/state/models.dart';
+import 'package:group_wakeup/widgets/group_exit.dart';
+import 'package:material_ui/material_ui.dart' show MaterialApp, Scaffold, SizedBox;
 
 /// サーバーの代わり。送られた操作を記録し、流すデータを手で決められる。
 class FakeBackend implements GroupBackend {
@@ -140,6 +142,20 @@ class FakeBackend implements GroupBackend {
   Future<void> setPlayTalks(bool on) async => calls.add('playTalks $on');
   @override
   Future<void> setAlarmGroup(String? groupId) async => calls.add('alarmGroup $groupId');
+
+  final ownerCtrl = StreamController<String?>.broadcast();
+  bool failExit = false;
+  @override
+  Stream<String?> groupOwner() => ownerCtrl.stream;
+  @override
+  Future<void> leaveGroup(String myName) async {
+    if (failExit) throw StateError('offline');
+    calls.add('leave $myName');
+    ownerCtrl.add(null); // 抜けると、グループが読めなくなった知らせも届く
+  }
+
+  @override
+  Future<void> deleteGroup() async => calls.add('delete');
 }
 
 class FakeNativeAlarm extends NativeAlarm {
@@ -694,5 +710,89 @@ void main() {
 
     s.setAlarmOn(true);
     expect(alarm.calls.single, startsWith('schedule 430 '));
+  });
+
+  Future<(FakeBackend, AppState, FakeNativeAlarm, List<String>)> exitSetup({String alarmGroup = 'g1'}) async {
+    final b = FakeBackend()..initialSettings = MySettings(alarmGroupId: alarmGroup);
+    final alarm = FakeNativeAlarm();
+    final closed = <String>[];
+    final s = AppState.live(b, now: now, voice: FakeVoiceIO(), nativeAlarm: alarm)
+      ..groups = GroupActions(showList: () {}, onClosed: closed.add);
+    addTearDown(s.dispose);
+    b.membersCtrl.add([
+      const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 430),
+      const RemoteMember(id: 'u2', name: 'みお', plannedMinute: 430),
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    return (b, s, alarm, closed);
+  }
+
+  test('グループを抜けると、端末のアラームを消して、お知らせは1回だけ出して一覧に戻る', () async {
+    final (b, s, alarm, closed) = await exitSetup();
+    expect(await s.leaveGroup(), isNull);
+    await Future<void>.delayed(Duration.zero);
+    expect(b.calls, contains('leave てつや'));
+    expect(alarm.calls.last, 'cancel');
+    expect(closed, ['「朝活」を抜けました']);
+  });
+
+  test('ほかのグループのアラームがオンなら、抜けても端末のアラームは消さない', () async {
+    final (_, s, alarm, closed) = await exitSetup(alarmGroup: 'g2');
+    await s.leaveGroup();
+    expect(alarm.calls, isEmpty);
+    expect(closed, hasLength(1));
+  });
+
+  test('抜けられなかったら、そのまま残って理由を返す', () async {
+    final (b, s, alarm, closed) = await exitSetup();
+    b.failExit = true;
+    expect(await s.leaveGroup(), contains('うまくいきませんでした'));
+    expect(closed, isEmpty);
+    expect(alarm.calls, isNot(contains('cancel')));
+  });
+
+  test('ほかの人がグループを削除したら、一覧に戻る', () async {
+    final (b, _, alarm, closed) = await exitSetup();
+    b.ownerCtrl.add(null);
+    await Future<void>.delayed(Duration.zero);
+    expect(closed.single, contains('朝活'));
+    expect(alarm.calls.last, 'cancel');
+  });
+
+  testWidgets('削除のボタンは作った人にだけ出て、確かめてから削除する', (tester) async {
+    final b = FakeBackend();
+    final s = AppState.live(b, now: now, voice: FakeVoiceIO());
+    await tester.pumpWidget(
+      AppScope(
+        state: s,
+        child: const MaterialApp(home: Scaffold(body: GroupExitButtons())),
+      ),
+    );
+    b.membersCtrl.add([
+      const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 430),
+      const RemoteMember(id: 'u2', name: 'みお', plannedMinute: 430),
+    ]);
+    b.ownerCtrl.add('u2');
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('グループを抜ける'), findsOneWidget);
+    expect(find.text('グループを削除する'), findsNothing);
+
+    b.ownerCtrl.add('u1');
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('グループを削除する'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('やめる'));
+    await tester.pumpAndSettle();
+    expect(b.calls, isNot(contains('delete')));
+
+    await tester.tap(find.text('グループを削除する'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('削除する'));
+    await tester.pumpAndSettle();
+    expect(b.calls, contains('delete'));
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
   });
 }

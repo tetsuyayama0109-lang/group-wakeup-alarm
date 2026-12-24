@@ -174,7 +174,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
                   child: Container(
                     decoration: BoxDecoration(
                       color: d == now.day ? AppColors.avatar : AppColors.card,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(6),
                       border: Border.all(color: sel ? AppColors.accent : Colors.transparent, width: 2),
                     ),
                     child: Column(

@@ -11,6 +11,7 @@ import '../theme.dart';
 import '../widgets/time_wheel.dart';
 import '../widgets/common.dart';
 import '../widgets/feedback_sheet.dart';
+import '../widgets/group_exit.dart';
 import '../widgets/talk_button.dart';
 import 'alarm_screen.dart';
 import 'direct_walkie.dart';
@@ -36,156 +37,222 @@ class GroupScreen extends StatelessWidget {
     };
     final ordered = [...state.members]..sort((a, b) => rank(a).compareTo(rank(b)));
 
+    // 上のグループの色は、画面のいちばん上（時計や電池の出るところ）までつなげる
+    final top = Color.lerp(coverColor(state.groupName), AppColors.background, 0.25)!;
+    final rows = <Widget>[
+      const _NotifyCard(),
+      const _AccountCard(),
+      if (state.voicesForMe.isNotEmpty) ...[const SizedBox(height: 12), const _ReceivedVoices()],
+      const Padding(
+        padding: EdgeInsets.only(top: 20, bottom: 6),
+        child: Text('今朝のみんな', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+      ),
+      if (!state.hasMe) const Center(child: CircularProgressIndicator()),
+      for (final m in ordered) ...[
+        if (isMe(m))
+          _MemberCard(
+            member: m,
+            onWake: () {
+              state.wakeUp();
+              showToast(context, 'おはよう！みんなに「起きた」と通知しました');
+            },
+          )
+        else
+          _MemberCard(
+            member: m,
+            onVoice: () => open(RecordScreen(memberId: m.id)),
+            onCall: () => showDirectWalkie(context, m),
+          ),
+        const SizedBox(height: 8),
+      ],
+      const SizedBox(height: 8),
+      if (state.hasMe)
+        _AlarmCard(
+          onSleep: () {
+            // iPhoneでは、このタップのうちに音を鳴らせる状態にしておく
+            state.voice.unlock();
+            open(const SleepScreen());
+          },
+        ),
+      const SizedBox(height: 12),
+      const _WalkieCard(),
+      if (state.backend != null) ...[const SizedBox(height: 12), const _ListenCard()],
+      if (state.backend != null) ...[
+        const SizedBox(height: 8),
+        Center(child: FeedbackButton(send: state.sendFeedback)),
+        const SizedBox(height: 16),
+        const GroupExitButtons(),
+      ],
+      if (state.backend == null) ...[
+        const SizedBox(height: 12),
+        const Text(
+          '寝ている側の画面（デモ）',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: AppColors.muted, fontSize: 12),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(onPressed: () => open(const AlarmScreen()), child: const Text('アラーム画面')),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: state.others.isEmpty
+                    ? null
+                    : () => open(IncomingCallScreen(callerId: state.others.first.id)),
+                child: const Text('着信画面'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    ];
     return Scaffold(
+      backgroundColor: top,
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        bottom: false,
+        child: Material(
+          color: AppColors.background,
+          child: ListView(
+            padding: EdgeInsets.zero,
+            children: [
+              _Header(top: top, late: late),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// ホームの上：グループの色、今の時刻、何人起きたか。
+class _Header extends StatelessWidget {
+  const _Header({required this.top, required this.late});
+
+  final Color top;
+  final int late;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final total = state.members.length;
+    final awake = state.awakeCount;
+    final time = formatMinute(state.nowMinute);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [top, AppColors.background],
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
                 if (state.groups != null)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: OutlinedButton(
+                  Transform.translate(
+                    offset: const Offset(-12, 0),
+                    child: IconButton(
+                      tooltip: 'グループの一覧に戻る',
                       onPressed: state.groups!.showList,
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(44, 36),
-                        backgroundColor: Colors.transparent,
-                        foregroundColor: AppColors.text,
-                        side: const BorderSide(color: AppColors.border),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                      ),
-                      child: const Text('＜ 一覧', style: TextStyle(fontFamily: 'NotoSansJP', fontSize: 13)),
+                      icon: const Icon(Icons.arrow_back, size: 26),
                     ),
                   ),
-                Expanded(
-                  child: Semantics(
-                    button: state.groups != null,
-                    label: 'グループの一覧に戻る',
-                    child: InkWell(
-                      onTap: state.groups?.showList,
-                      borderRadius: BorderRadius.circular(8),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: Text.rich(
-                                TextSpan(
-                                  children: [
-                                    TextSpan(
-                                      text: state.groupName,
-                                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
-                                    ),
-                                    TextSpan(
-                                      text: '　${state.members.length}人',
-                                      style: const TextStyle(color: AppColors.muted, fontSize: 13),
-                                    ),
-                                  ],
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                const Spacer(),
                 if (state.inviteCode != null)
-                  OutlinedButton.icon(
+                  TextButton.icon(
                     onPressed: () => _showInvite(context, state.groupName, state.inviteCode!),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(44, 36),
-                      backgroundColor: Colors.transparent,
-                      foregroundColor: AppColors.accent,
-                      side: const BorderSide(color: Color(0x885CF2D6)),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.text,
+                      textStyle: const TextStyle(fontFamily: 'NotoSansJP', fontSize: 14, fontWeight: FontWeight.w700),
                     ),
-                    icon: const Icon(Icons.person_add_alt_1, size: 18),
+                    icon: const Icon(Icons.person_add_alt_1, size: 20),
                     label: const Text('招待する'),
                   ),
               ],
             ),
-            const SizedBox(height: 8),
-            Center(
-              child: WakeRing(
-                time: formatMinute(state.nowMinute),
-                awake: state.awakeCount,
-                total: state.members.length,
-                late: late,
-                size: 160,
-              ),
-            ),
-            const _NotifyCard(),
-            const _AccountCard(),
-            if (state.voicesForMe.isNotEmpty) ...[const SizedBox(height: 12), const _ReceivedVoices()],
-            const Padding(
-              padding: EdgeInsets.fromLTRB(4, 14, 4, 8),
-              child: Text(
-                '今朝のみんな',
-                style: TextStyle(color: AppColors.muted, fontSize: 13, fontWeight: FontWeight.w700),
-              ),
-            ),
-            if (!state.hasMe) const Center(child: CircularProgressIndicator()),
-            for (final m in ordered) ...[
-              if (isMe(m))
-                _MemberCard(
-                  member: m,
-                  onWake: () {
-                    state.wakeUp();
-                    showToast(context, 'おはよう！みんなに「起きた」と通知しました');
-                  },
-                )
-              else
-                _MemberCard(
-                  member: m,
-                  onVoice: () => open(RecordScreen(memberId: m.id)),
-                  onCall: () => showDirectWalkie(context, m),
-                ),
-              const SizedBox(height: 8),
-            ],
-            const SizedBox(height: 8),
-            if (state.hasMe)
-              _AlarmCard(
-                onSleep: () {
-                  // iPhoneでは、このタップのうちに音を鳴らせる状態にしておく
-                  state.voice.unlock();
-                  open(const SleepScreen());
-                },
-              ),
-            const SizedBox(height: 12),
-            const _WalkieCard(),
-            if (state.backend != null) ...[const SizedBox(height: 12), const _ListenCard()],
-            if (state.backend != null) ...[
-              const SizedBox(height: 8),
-              Center(child: FeedbackButton(send: state.sendFeedback)),
-            ],
-            if (state.backend == null) ...[
-              const SizedBox(height: 12),
-              const Text(
-                '寝ている側の画面（デモ）',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.muted, fontSize: 12),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(onPressed: () => open(const AlarmScreen()), child: const Text('アラーム画面')),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: state.others.isEmpty
-                          ? null
-                          : () => open(IncomingCallScreen(callerId: state.others.first.id)),
-                      child: const Text('着信画面'),
+            const SizedBox(height: 4),
+            Semantics(
+              label: '$time、$total人中$awake人が起きた${late > 0 ? '、$late人が寝坊中' : ''}',
+              child: ExcludeSemantics(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    GroupCover(
+                      state.groupName,
+                      size: 128,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: FittedBox(
+                          child: Text(
+                            time,
+                            style: const TextStyle(
+                              fontFamily: numberFont,
+                              fontSize: 46,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -2,
+                              height: 1,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            state.groupName,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, height: 1.2),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '$total人中 $awake人が起きた',
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                          ),
+                          if (late > 0)
+                            Text(
+                              '$late人が寝坊中',
+                              style: const TextStyle(color: AppColors.late, fontSize: 14, fontWeight: FontWeight.w700),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ],
+            ),
+            const SizedBox(height: 16),
+            // 曲の進み具合のように、起きた人の割合を出す
+            ExcludeSemantics(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: total == 0 ? 0.0 : awake / total),
+                duration: const Duration(milliseconds: 600),
+                curve: Curves.easeOutCubic,
+                builder: (context, value, _) => ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: LinearProgressIndicator(
+                    value: value,
+                    minHeight: 4,
+                    color: AppColors.text,
+                    backgroundColor: const Color(0x4DFFFFFF),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -216,18 +283,17 @@ class _MemberCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final awake = member.status == WakeStatus.awake;
-    final noteColor = awake ? AppColors.accent : (_late ? AppColors.late : AppColors.muted);
+    final noteColor = _late ? AppColors.late : AppColors.muted;
     final state = AppScope.of(context);
     final heard = member.id == state.myId ? null : state.sentVoiceHeard(member.id);
-    return AppCard(
-      padding: const EdgeInsets.all(12),
-      borderColor: _late ? AppColors.lateLine : null,
-      background: _late ? AppColors.lateBg : null,
+    // 曲のリストのように、枠をつけずに並べる
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Column(
         children: [
           Row(
             children: [
-              Avatar(member.initial, size: 42, highlight: awake, ringed: _late),
+              Avatar(member.initial, size: 48, dim: !awake, ringed: _late),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -239,7 +305,7 @@ class _MemberCard extends StatelessWidget {
                       style: TextStyle(
                         color: noteColor,
                         fontSize: 13,
-                        fontWeight: awake || _late ? FontWeight.w700 : FontWeight.w400,
+                        fontWeight: _late ? FontWeight.w700 : FontWeight.w400,
                       ),
                     ),
                     if (heard != null)
@@ -251,29 +317,33 @@ class _MemberCard extends StatelessWidget {
                 ),
               ),
               if (onWake != null && !awake)
-                OutlinedButton(onPressed: onWake, child: const Text('起きた！'))
+                FilledButton(onPressed: onWake, child: const Text('起きた！'))
               else if (awake)
-                const Text(
-                  '☀ 起きた',
-                  style: TextStyle(color: AppColors.accent, fontWeight: FontWeight.w700, fontSize: 13),
-                )
-              else if (!_late)
-                StatusPill(member.status),
+                const Icon(Icons.check_circle, color: AppColors.accent, size: 24, semanticLabel: '起きた'),
             ],
           ),
           // ほかのメンバーには、いつでも声を送れる・その人だけにトランシーバーで話せる（寝坊中の人は目立たせる）
           if (onVoice != null) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 4),
             Row(
               children: [
+                const SizedBox(width: 60),
                 Expanded(
                   child: _late
                       ? FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(44, 38),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
                           onPressed: onVoice,
                           icon: const Icon(Icons.mic_none, size: 18),
                           label: const FittedBox(fit: BoxFit.scaleDown, child: Text('声を送る', maxLines: 1)),
                         )
                       : OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(44, 38),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
                           onPressed: onVoice,
                           icon: const Icon(Icons.mic_none, size: 18),
                           label: const FittedBox(fit: BoxFit.scaleDown, child: Text('声を送る', maxLines: 1)),
@@ -282,6 +352,10 @@ class _MemberCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(44, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
                     onPressed: onCall,
                     icon: const Icon(Icons.settings_voice_outlined, size: 18),
                     label: const FittedBox(fit: BoxFit.scaleDown, child: Text('トランシーバー', maxLines: 1)),
@@ -330,7 +404,7 @@ class _AlarmCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.alarm, color: AppColors.accent),
+              const Icon(Icons.alarm),
               const SizedBox(width: 10),
               Expanded(
                 child: Semantics(
@@ -347,8 +421,9 @@ class _AlarmCard extends StatelessWidget {
                             formatMinute(minute),
                             style: TextStyle(
                               fontFamily: numberFont,
-                              fontFamilyFallback: numberFallback,
-                              fontSize: 30,
+                              fontSize: 36,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -1,
                               height: 1.1,
                               color: state.alarmOn ? AppColors.text : AppColors.muted,
                             ),
@@ -367,7 +442,7 @@ class _AlarmCard extends StatelessWidget {
                   state.setAlarmOn(on);
                   showToast(context, on ? 'このグループのアラームをオンにしました' : 'このグループのアラームをオフにしました');
                 },
-                activeThumbColor: AppColors.onAccent,
+                activeThumbColor: AppColors.text,
                 activeTrackColor: AppColors.accent,
               ),
             ],
@@ -456,7 +531,7 @@ class _ReceivedVoices extends StatelessWidget {
         children: [
           Text(
             'あなたに届いた声（${voices.length}件）',
-            style: const TextStyle(color: AppColors.accent, fontSize: 13, fontWeight: FontWeight.w700),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
           ),
           const SizedBox(height: 2),
           const Text('今朝メンバーから届いた声です。「聞く」でもう一度聞けます', style: TextStyle(color: AppColors.muted, fontSize: 12)),
@@ -522,7 +597,7 @@ class _ListenCard extends StatelessWidget {
         Switch(
           value: on,
           onChanged: set,
-          activeThumbColor: AppColors.onAccent,
+          activeThumbColor: AppColors.text,
           activeTrackColor: AppColors.accent,
         ),
       ],
@@ -569,7 +644,7 @@ class _WalkieCard extends StatelessWidget {
               children: [
                 const Text(
                   'トランシーバー',
-                  style: TextStyle(color: AppColors.accent, fontSize: 13, fontWeight: FontWeight.w700),
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
                 ),
                 const SizedBox(height: 2),
                 Text(talkHint(state), style: const TextStyle(color: AppColors.muted, fontSize: 12)),
@@ -630,8 +705,8 @@ Future<void> _showInvite(BuildContext context, String groupName, String code) {
                 code,
                 style: const TextStyle(
                   fontFamily: numberFont,
-                  fontFamilyFallback: numberFallback,
                   fontSize: 34,
+                  fontWeight: FontWeight.w900,
                   letterSpacing: 4,
                   color: AppColors.accent,
                 ),
@@ -722,7 +797,7 @@ class _NotifyCardState extends State<_NotifyCard> {
   }
 }
 
-/// Googleアカウントとつなぐ案内。つないだら出さない。
+/// アカウント（Apple・Google）とつなぐ案内。つないだら出さない。
 class _AccountCard extends StatefulWidget {
   const _AccountCard();
 
@@ -758,37 +833,43 @@ class _AccountCardState extends State<_AccountCard> {
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'アカウントをつないでおきましょう。iPhoneはしばらく開かないとログイン情報が消え、グループに入り直せなくなることがあります。つないでおけば、消えても元のグループに戻れます。',
+                    'アカウントをつないでおくと、ログインが切れても、別のスマホからでも、元のグループに戻れます。iPhoneでは、しばらく開かないと切れることがあります',
                     style: TextStyle(color: AppColors.text, fontSize: 13, height: 1.5),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.black,
-                      foregroundColor: Colors.white,
-                      textStyle: const TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w700, fontSize: 14),
+            if (AppleAuth.available)
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: appleButtonStyle,
+                      onPressed: _busy ? null : () => _run(AppleAuth.link),
+                      icon: const Icon(Icons.apple, size: 20),
+                      label: const Text('Apple'),
                     ),
-                    onPressed: _busy ? null : () => _run(AppleAuth.link),
-                    icon: const Icon(Icons.apple, size: 20),
-                    label: const Text('Appleとつなぐ'),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _busy ? null : () => _run(GoogleAuth.link),
-                    icon: const Icon(Icons.login, size: 18),
-                    label: const Text('Googleとつなぐ'),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _busy ? null : () => _run(GoogleAuth.link),
+                      icon: const Icon(Icons.login, size: 18),
+                      label: const Text('Google'),
+                    ),
                   ),
+                ],
+              )
+            else
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _run(GoogleAuth.link),
+                  icon: const Icon(Icons.login, size: 18),
+                  label: const Text('Googleとつなぐ'),
                 ),
-              ],
-            ),
+              ),
           ],
         ),
       ),

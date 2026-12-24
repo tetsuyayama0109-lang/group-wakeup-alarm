@@ -11,6 +11,14 @@ import '../platform/web_audio.dart';
 class AppleAuth {
   AppleAuth._();
 
+  /// Apple Developer と Firebase の設定（Sign in with Apple）が終わったら true にする。
+  /// 終わる前に出すと、押しても動かないボタンになる。
+  static const ready = false;
+
+  /// ボタンを出すか。準備ができるまで、本番とスマホのアプリには出さず、
+  /// 見た目を確かめるためにお試しURL（group-wakeup--pr…）にだけ出す。
+  static bool get available => ready || (kIsWeb && Uri.base.host.startsWith('group-wakeup--'));
+
   /// アカウントが切り替わった（別のAppleアカウントに入った）ときに増える。アプリ全体で作り直す合図。
   static final accountChanged = ValueNotifier<int>(0);
 

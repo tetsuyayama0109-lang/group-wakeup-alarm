@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { arrayUnion, deleteDoc, doc, getDoc, increment, serverTimestamp, setDoc, updateDoc, writeBatch, addDoc, collection, getDocs, Bytes, query, where } from 'firebase/firestore';
+import { arrayRemove, arrayUnion, deleteDoc, doc, getDoc, increment, serverTimestamp, setDoc, updateDoc, writeBatch, addDoc, collection, getDocs, Bytes, query, where } from 'firebase/firestore';
 
 let env;
 before(async () => {
@@ -130,7 +130,7 @@ test('録音はメンバーが自分の名前で保存でき、大きすぎる�
   await assertSucceeds(setDoc(doc(db('bob'), 'groups/g1/clips/c1'), clip('bob')));
   await assertSucceeds(getDoc(doc(db('alice'), 'groups/g1/clips/c1')));
   await assertFails(setDoc(doc(db('bob'), 'groups/g1/clips/c2'), clip('alice')));
-  await assertFails(setDoc(doc(db('bob'), 'groups/g1/clips/c3'), clip('bob', 800000)));
+  await assertFails(setDoc(doc(db('bob'), 'groups/g1/clips/c3'), clip('bob', 1000001)));
   await assertFails(setDoc(doc(db('eve'), 'groups/g1/clips/c4'), clip('eve')));
   await assertFails(getDoc(doc(db('eve'), 'groups/g1/clips/c1')));
 });
@@ -282,4 +282,55 @@ test('リアルタイムのトランシーバー：話す人と聞く人だけ�
   await assertFails(setDoc(doc(db('alice'), 'groups/g1/live/l3'), offer('alice', 'eve')));
   await assertSucceeds(addDoc(collection(db('alice'), 'groups/g1/live/l1/callerCandidates'), { from: 'alice', candidate: 'c' }));
   await assertFails(addDoc(collection(db('eve'), 'groups/g1/live/l1/callerCandidates'), { from: 'eve', candidate: 'c' }));
+});
+
+// アプリと同じ手順でグループを抜ける（rest は残る人の一覧）
+function leave(uid, rest, gid = 'g1') {
+  const d = db(uid);
+  const b = writeBatch(d);
+  b.set(doc(d, `groups/${gid}/messages/bye-${uid}`), { kind: 'system', text: '抜けました', from: uid, createdAt: serverTimestamp() });
+  b.delete(doc(d, `groups/${gid}/members/${uid}`));
+  b.update(doc(d, 'groups', gid), { memberIds: rest });
+  return b.commit();
+}
+
+// アプリと同じ手順でグループを削除する
+function deleteGroup(uid, gid = 'g1', code = 'ABC234') {
+  const d = db(uid);
+  const b = writeBatch(d);
+  b.delete(doc(d, 'inviteCodes', code));
+  b.delete(doc(d, 'groups', gid));
+  return b.commit();
+}
+
+test('グループを抜けられる。ほかの人を外したり、順番を変えたりはできない', async () => {
+  await createGroup('alice');
+  await join('bob');
+  await join('carol');
+  await assertFails(updateDoc(doc(db('bob'), 'groups', 'g1'), { memberIds: arrayRemove('alice') }));
+  await assertFails(leave('bob', ['carol', 'alice']));
+  await assertFails(deleteDoc(doc(db('bob'), 'groups/g1/members/bob'))); // 抜けずに自分の情報だけは消せない
+  await assertFails(deleteDoc(doc(db('bob'), 'groups/g1/members/alice')));
+  await assertSucceeds(leave('bob', ['alice', 'carol']));
+  await assertFails(getDoc(doc(db('bob'), 'groups', 'g1')));
+  await assertSucceeds(getDoc(doc(db('alice'), 'groups', 'g1')));
+  await join('bob'); // 招待コードがあれば、また入れる
+});
+
+test('グループを削除できるのは作った人だけ。抜けたら次に入った人', async () => {
+  await createGroup('alice');
+  await join('bob');
+  await assertFails(deleteGroup('bob'));
+  await assertFails(deleteGroup('eve'));
+  await assertFails(deleteDoc(doc(db('alice'), 'inviteCodes', 'ABC234'))); // 招待コードだけは消せない
+  await assertSucceeds(leave('alice', ['bob']));
+  await assertFails(deleteGroup('alice'));
+  await assertFails(leave('bob', [])); // 最後の1人は、抜けるかわりに削除する
+  await assertSucceeds(deleteGroup('bob'));
+  await assertFails(getDoc(doc(db('bob'), 'groups', 'g1')));
+});
+
+test('参加するとき、一覧の先頭に入って「作った人」になりすますことはできない', async () => {
+  await createGroup('alice');
+  await assertFails(updateDoc(doc(db('eve'), 'groups', 'g1'), { memberIds: ['eve', 'alice'] }));
 });

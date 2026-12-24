@@ -114,9 +114,7 @@ class VoiceRecorder extends StatelessWidget {
                     shape: BoxShape.circle,
                     color: recording ? AppColors.danger : AppColors.accent,
                     border: Border.all(color: recording ? const Color(0xFF5A2328) : AppColors.greenBg, width: 8),
-                    boxShadow: [
-                      BoxShadow(color: (recording ? AppColors.danger : AppColors.accent).withAlpha(90), blurRadius: 36),
-                    ],
+
                   ),
                   child: Icon(
                     recording ? Icons.stop_rounded : Icons.mic_none,

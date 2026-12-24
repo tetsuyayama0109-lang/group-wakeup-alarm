@@ -39,16 +39,28 @@ class FirestoreBackend implements GroupBackend {
     final auth = FirebaseAuth.instance;
     final user = auth.currentUser ?? (await auth.signInAnonymously()).user!;
     final db = FirebaseFirestore.instance;
-    final userDoc = await db.collection('users').doc(user.uid).get();
-    final groupId = userDoc.data()?['groupId'] as String?;
-    if (groupId == null) return (uid: user.uid, backend: null);
-    final group = await db.collection('groups').doc(groupId).get();
-    if (!group.exists) return (uid: user.uid, backend: null);
-    return (
-      uid: user.uid,
-      backend: FirestoreBackend._(db, user.uid, groupId, group['name'] as String, group['inviteCode'] as String),
-    );
+    final data = (await db.collection('users').doc(user.uid).get()).data() ?? const <String, dynamic>{};
+    // 最後に開いていたグループから。ほかの人が削除していたら、残っているグループを探す
+    for (final id in _groupIdsOf(data)) {
+      try {
+        final group = await db.collection('groups').doc(id).get();
+        if (!group.exists) continue;
+        return (
+          uid: user.uid,
+          backend: FirestoreBackend._(db, user.uid, id, group['name'] as String, group['inviteCode'] as String),
+        );
+      } on FirebaseException catch (e) {
+        if (e.code != 'permission-denied' && e.code != 'not-found') rethrow;
+      }
+    }
+    return (uid: user.uid, backend: null);
   }
+
+  /// 入っているグループのID。最後に開いていたものが先頭。
+  static Set<String> _groupIdsOf(Map<String, dynamic> user) => {
+    ?user['groupId'] as String?,
+    ...((user['groupIds'] as List?) ?? const []).whereType<String>(),
+  };
 
   /// 入っているグループの一覧（名前つき）。以前の1グループだけの記録にも対応する。
   static Future<List<({String id, String name})>> myGroups(String uid) async {
@@ -332,6 +344,65 @@ class FirestoreBackend implements GroupBackend {
       .doc(uid)
       .set({'alarmGroupId': id ?? ''}, SetOptions(merge: true));
 
+  @override
+  Stream<String?> groupOwner() => _group.snapshots().transform(
+    StreamTransformer<DocumentSnapshot<Map<String, dynamic>>, String?>.fromHandlers(
+      handleData: (d, sink) {
+        final ids = (d.data()?['memberIds'] as List?)?.whereType<String>().toList();
+        if (ids != null && ids.contains(uid)) {
+          sink.add(ids.first);
+        } else if (!d.metadata.isFromCache) {
+          sink.add(null);
+        }
+      },
+      handleError: (e, _, sink) {
+        // 削除されたグループは「読めない」と返ってくる。別のアカウントに入り直したときの失敗は数えない
+        final gone = e is FirebaseException && e.code == 'permission-denied';
+        if (gone && FirebaseAuth.instance.currentUser?.uid == uid) sink.add(null);
+      },
+    ),
+  );
+
+  @override
+  Future<void> leaveGroup(String myName) => _exit(myName: myName, deleteAll: false);
+
+  @override
+  Future<void> deleteGroup() => _exit(deleteAll: true);
+
+  /// グループから出る。途中で失敗したら何も変わらないよう、まとめて書き込む（通信が切れていれば失敗する）。
+  /// 残ったチャットや録音などは、サーバーの cleanupGroup / cleanupMember が片づける。
+  Future<void> _exit({String myName = 'メンバー', required bool deleteAll}) => _db.runTransaction((tx) async {
+    final userRef = _db.collection('users').doc(uid);
+    final group = await tx.get(_group);
+    final user = (await tx.get(userRef)).data() ?? const <String, dynamic>{};
+    final rest = [
+      for (final id in ((group.data()?['memberIds'] as List?) ?? const []).whereType<String>())
+        if (id != uid) id,
+    ];
+    if (deleteAll || rest.isEmpty) {
+      tx.delete(_db.collection('inviteCodes').doc(inviteCode));
+      tx.delete(_group);
+    } else {
+      tx.set(_group.collection('messages').doc(), {
+        'kind': ChatKind.system.name,
+        'text': '$myNameさんがグループを抜けました',
+        'from': uid,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      tx.delete(_group.collection('members').doc(uid));
+      tx.update(_group, {'memberIds': rest});
+    }
+    final others = _groupIdsOf(user)..remove(groupId);
+    tx.set(userRef, {
+      'groupIds': FieldValue.arrayRemove([groupId]),
+      'muteVoices': FieldValue.arrayRemove([groupId]),
+      'muteTalks': FieldValue.arrayRemove([groupId]),
+      if (user['groupId'] == groupId) 'groupId': others.isEmpty ? FieldValue.delete() : others.last,
+      // ほかのグループがあれば「オフ」。なければ決めていない状態に戻す（次に入るグループでオンになる）
+      if (user['alarmGroupId'] == groupId) 'alarmGroupId': others.isEmpty ? FieldValue.delete() : '',
+    }, SetOptions(merge: true));
+  });
+
   /// アラームをまだ一度も決めていなければ、このグループをオンにする（はじめてのグループ・前からの人）。
   static Future<void> ensureAlarmGroup(String uid, String groupId) async {
     final ref = FirebaseFirestore.instance.collection('users').doc(uid);
@@ -366,8 +437,12 @@ class FirestoreBackend implements GroupBackend {
           wokeToday: woke,
           myMinute: mine,
         );
+      } on FirebaseException catch (e) {
+        // 抜けたグループなどは飛ばす。通信のせいで読めないときは、一覧から消さずに失敗として伝える
+        if (e.code == 'permission-denied' || e.code == 'not-found') return null;
+        rethrow;
       } catch (_) {
-        return null; // 抜けたグループなどは飛ばす
+        return null; // 形の合わない古い記録も飛ばす
       }
     }
 

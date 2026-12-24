@@ -97,18 +97,18 @@ class _AlarmScreenState extends State<AlarmScreen> {
               ),
               Text(
                 formatMinute(state.nowMinute),
-                style: const TextStyle(fontSize: 88, fontWeight: FontWeight.w700, height: 1.1),
+                style: const TextStyle(fontSize: 96, fontWeight: FontWeight.w900, letterSpacing: -3, height: 1.1),
               ),
               const SizedBox(height: 32),
               Container(
                 padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(color: AppColors.alarmCard, borderRadius: BorderRadius.circular(20)),
+                decoration: BoxDecoration(color: AppColors.alarmCard, borderRadius: BorderRadius.circular(8)),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        Avatar(sender?.initial ?? '♪', highlight: true),
+                        Avatar(sender?.initial ?? '♪'),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
