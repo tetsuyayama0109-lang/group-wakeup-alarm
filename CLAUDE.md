@@ -101,6 +101,7 @@ cd test_rules && npm install && npm test   # ルールのテスト（Node.js と
 - PRを続けてマージすると公開が競合して古い版が勝った → ワークフローに `concurrency` を入れて解決済み。
 - ルールの自動反映が `continue-on-error` で失敗を隠していた → Rules API を直接呼ぶ方式にして解決。ルールを変える機能は、本番で実際に保存できるか確かめる。
 - ボタンの文字は `fontFamily` を指定しないとGoogleフォント待ちで「□」になる。Web版は `--no-web-resources-cdn` でビルドし、Noto Sans JP を同梱。
+- Web版は、フォントを読み終えるまで画面が出ない。全部の字（圧縮しても約4.7MB）だと、遅い回線で開くまで数分かかった → 公開の直前に `scripts/subset-web-font.py` でよく使う字だけにする。無い字は Google のフォントから自動で読む。元のフォントはアプリ用にそのまま置いておく。
 - iPhone Safari：音声セッションが `playback` だとマイクが使えない → 録音中だけ `play-and-record`。聞くだけのiPhoneは相手の声が小さい → 消音audio要素＋AudioContextで増幅。ホーム画面から開いたときに音が出ない問題も対策済み。
 - Cloud Functions の初回公開は、権限（Eventarc）が行き渡るまで数分待って再実行が必要だった。
 - Android の APK ビルドで Maven Central が 429 を返すことがある → 少し待って再試行。

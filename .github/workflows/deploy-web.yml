@@ -33,6 +33,12 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter test
+      # Web版は、フォントを読み終えるまで画面が出ない。よく使う字だけにして、早く開けるようにする
+      - name: Web版のフォントを軽くする
+        run: |
+          python3 -m venv "$RUNNER_TEMP/font"
+          "$RUNNER_TEMP/font/bin/pip" install --quiet fonttools==4.55.3
+          "$RUNNER_TEMP/font/bin/python" scripts/subset-web-font.py assets/fonts/NotoSansJP.ttf
       - run: flutter build web --release --no-web-resources-cdn
       - name: 鍵がまだ登録されていなければ、公開はしない
         if: env.HAS_KEY != 'true'
