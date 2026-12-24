@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'audio/walkie.dart';
 
 import 'auth/google_auth.dart';
+import 'audio/native_alarm.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -13,12 +16,14 @@ import 'calls/callkit.dart';
 import 'calls/live_talk.dart';
 import 'data/firestore_backend.dart';
 import 'firebase_options.dart';
+import 'platform/network.dart';
 import 'push/push.dart';
 import 'screens/group_list_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/onboarding_screen.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
+import 'widgets/offline_banner.dart';
 
 /// `--dart-define=DEMO=true` で起動すると、Firebaseを使わず仮データで動く。
 const _demo = bool.fromEnvironment('DEMO');
@@ -39,7 +44,6 @@ Future<void> _loadFonts() async {
   try {
     await Future.wait([
       (FontLoader('NotoSansJP')..addFont(rootBundle.load('assets/fonts/NotoSansJP.ttf'))).load(),
-      (FontLoader('SpaceGrotesk')..addFont(rootBundle.load('assets/fonts/SpaceGrotesk.ttf'))).load(),
     ]);
   } catch (_) {
     // 読めなくても起動は続ける
@@ -61,7 +65,7 @@ class GroupWakeupApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
         locale: const Locale('ja'),
-        builder: (context, child) => GlowBackground(child: child!),
+        builder: (context, child) => OfflineBanner(child: child!),
         home: const HomeShell(),
       ),
     );
@@ -80,10 +84,15 @@ class _LiveAppState extends State<LiveApp> {
   String? _uid;
   AppState? _state;
   Object? _error;
+  StreamSubscription<bool>? _network;
 
   @override
   void initState() {
     super.initState();
+    // 通信が切れていて始められなかったときは、戻ったら自動でやり直す
+    _network = networkChanges.listen((on) {
+      if (on && _error != null) _restore();
+    });
     GoogleAuth.accountChanged.addListener(_onAccountChanged);
     _restore();
   }
@@ -105,7 +114,12 @@ class _LiveAppState extends State<LiveApp> {
       final r = await FirestoreBackend.restore();
       final b = r.backend;
       // 前からの人：アラームをまだ一度も決めていなければ、最後に開いていたグループをオンにする
-      if (b != null) await FirestoreBackend.ensureAlarmGroup(r.uid, b.groupId);
+      if (b != null) {
+        await FirestoreBackend.ensureAlarmGroup(r.uid, b.groupId);
+      } else {
+        // 閉じている間にグループが削除されていたら、端末に残ったアラームを消す
+        const NativeAlarm().cancel();
+      }
       setState(() {
         _uid = r.uid;
         _error = null;
@@ -131,7 +145,13 @@ class _LiveAppState extends State<LiveApp> {
 
   /// 本番の状態を作る。本物の通話と、iPhoneの着信画面、一覧に戻る操作もここでつなぐ。
   AppState _live(FirestoreBackend b) {
-    final state = AppState.live(b, walkie: _walkie)..groups = GroupActions(showList: _showList);
+    final state = AppState.live(b, walkie: _walkie);
+    state.groups = GroupActions(
+      showList: _showList,
+      onClosed: (notice) {
+        if (identical(_state, state)) _showList(notice);
+      },
+    );
     final calls = CallService(FirebaseFirestore.instance, b.uid, b.groupId);
     state.calls = calls;
     state.live = LiveTalk(FirebaseFirestore.instance, b.uid, b.groupId);
@@ -146,16 +166,20 @@ class _LiveAppState extends State<LiveApp> {
     final close = _takeOpen();
     setState(() {
       _state = _live(b);
+      _notice = null;
       _hasGroups = true;
       _addMode = null;
     });
     close();
   }
 
+  /// 一覧に戻ったときに出すお知らせ。
+  String? _notice;
+
   /// ホームを閉じて、グループの一覧に戻る。
-  void _showList() {
+  void _showList([String? notice]) {
     final close = _takeOpen();
-    setState(() {});
+    setState(() => _notice = notice);
     close();
   }
 
@@ -176,6 +200,7 @@ class _LiveAppState extends State<LiveApp> {
   @override
   void dispose() {
     GoogleAuth.accountChanged.removeListener(_onAccountChanged);
+    _network?.cancel();
     _takeOpen()();
     super.dispose();
   }
@@ -233,11 +258,18 @@ class _LiveAppState extends State<LiveApp> {
       );
     } else if (_hasGroups) {
       home = GroupListScreen(
+        notice: _notice,
         load: () => FirestoreBackend.groupSummaries(uid),
         onOpen: (id) async => _enter(await FirestoreBackend.open(uid, id)),
         onAlarm: (id) => FirestoreBackend.setAlarmGroupFor(uid, id),
-        onCreate: () => setState(() => _addMode = 0),
-        onJoin: () => setState(() => _addMode = 1),
+        onCreate: () => setState(() {
+          _addMode = 0;
+          _notice = null;
+        }),
+        onJoin: () => setState(() {
+          _addMode = 1;
+          _notice = null;
+        }),
         onFeedback: (text) async {
           try {
             await FirestoreBackend.sendFeedbackFor(uid, text);
@@ -255,7 +287,7 @@ class _LiveAppState extends State<LiveApp> {
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       locale: const Locale('ja'),
-      builder: (context, child) => GlowBackground(child: child!),
+      builder: (context, child) => OfflineBanner(child: child!),
       home: home,
     );
   }

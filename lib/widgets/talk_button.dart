@@ -50,7 +50,7 @@ class TalkButton extends StatelessWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: busy ? AppColors.muted : color,
-            boxShadow: [BoxShadow(color: color.withValues(alpha: 0.45), blurRadius: mine ? 24 : 12)],
+
           ),
           child: Icon(mine ? Icons.send_rounded : Icons.mic_none, size: size * 0.46, color: AppColors.onAccent),
         ),

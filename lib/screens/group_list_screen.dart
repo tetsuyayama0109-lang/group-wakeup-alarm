@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/group_backend.dart';
+import '../platform/network.dart';
 import '../state/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -17,7 +20,15 @@ class GroupListScreen extends StatefulWidget {
     required this.onCreate,
     required this.onJoin,
     this.onFeedback,
+    this.network,
+    this.notice,
   });
+
+  /// 開いたときに一度だけ出すお知らせ（「グループを抜けました」など）。
+  final String? notice;
+
+  /// 通信がつながった・切れたの知らせ（テスト用。ふだんは端末の状態を使う）。
+  final Stream<bool>? network;
 
   /// 一覧と自分の設定を読み込む。
   final Future<({List<GroupSummary> groups, MySettings settings})> Function() load;
@@ -44,11 +55,27 @@ class _GroupListScreenState extends State<GroupListScreen> {
   String? _alarmGroupId;
   bool _failed = false;
   String? _opening;
+  StreamSubscription<bool>? _network;
 
   @override
   void initState() {
     super.initState();
     _reload();
+    if (widget.notice case final notice?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showToast(context, notice);
+      });
+    }
+    // 通信が戻ったら、自分で「もう一度試す」を押さなくても読み直す
+    _network = (widget.network ?? networkChanges).listen((on) {
+      if (on) _reload();
+    });
+  }
+
+  @override
+  void dispose() {
+    _network?.cancel();
+    super.dispose();
   }
 
   Future<void> _reload() async {
@@ -102,11 +129,12 @@ class _GroupListScreenState extends State<GroupListScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
             children: [
-              const Text('WAKE', style: TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w900, fontSize: 28)),
+              const Text('WAKE', style: TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w900, fontSize: 32)),
               const SizedBox(height: 2),
               const Text('グループを選んでください', style: TextStyle(color: AppColors.muted, fontSize: 13)),
               const SizedBox(height: 16),
-              if (_failed)
+              // 前に読み込んだ一覧があれば、通信が切れても消さずに出しておく
+              if (_failed && groups == null)
                 AppCard(
                   child: Column(
                     children: [
@@ -191,12 +219,12 @@ class _GroupTile extends StatelessWidget {
       label: '「${g.name}」を開く',
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: AppCard(
-          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(
             children: [
-              Avatar(g.name.isEmpty ? '？' : g.name.characters.first, size: 44, highlight: alarmOn),
+              GroupCover(g.name, size: 68),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -232,7 +260,7 @@ class _GroupTile extends StatelessWidget {
                     Switch(
                       value: alarmOn,
                       onChanged: onAlarm,
-                      activeThumbColor: AppColors.onAccent,
+                      activeThumbColor: AppColors.text,
                       activeTrackColor: AppColors.accent,
                     ),
                     Text(

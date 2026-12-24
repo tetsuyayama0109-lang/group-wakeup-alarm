@@ -1,7 +1,7 @@
 // サーバー側の処理（Firebase Cloud Functions）。
 // 声が届いたら、受け取る人のiPhoneに通知を送る（ロック中でも届く）。
 // 公開には Firebase の従量課金プラン（Blaze）と、Apple の通知用の鍵（APNs）の登録が必要。
-const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onDocumentCreated, onDocumentDeleted } = require('firebase-functions/v2/firestore');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
@@ -77,6 +77,61 @@ exports.notifyMessage = onDocumentCreated(
         apns: { payload: { aps: { sound: 'default' } }, headers: { 'apns-priority': '10' } },
       });
     }));
+  },
+);
+
+// グループが削除された → 中身（チャット・録音・記録など）と招待コードを消し、メンバーの一覧からも外す
+exports.cleanupGroup = onDocumentDeleted(
+  { document: 'groups/{groupId}', region: REGION, timeoutSeconds: 300, memory: '512MiB' },
+  async (event) => {
+    const g = event.data && event.data.data();
+    if (!g) return;
+    const db = getFirestore();
+    const { groupId } = event.params;
+    await db.recursiveDelete(db.doc(`groups/${groupId}`));
+    if (g.inviteCode) {
+      const invite = db.doc(`inviteCodes/${g.inviteCode}`);
+      if ((await invite.get()).get('groupId') === groupId) await invite.delete();
+    }
+    await Promise.all((g.memberIds || []).map((uid) => db.runTransaction(async (tx) => {
+      const ref = db.doc(`users/${uid}`);
+      const u = await tx.get(ref);
+      if (!u.exists) return;
+      const others = (u.get('groupIds') || []).filter((id) => id !== groupId);
+      const update = {
+        groupIds: FieldValue.arrayRemove(groupId),
+        muteVoices: FieldValue.arrayRemove(groupId),
+        muteTalks: FieldValue.arrayRemove(groupId),
+      };
+      if (u.get('groupId') === groupId) update.groupId = others.length ? others[others.length - 1] : FieldValue.delete();
+      if (u.get('alarmGroupId') === groupId) update.alarmGroupId = others.length ? '' : FieldValue.delete();
+      tx.update(ref, update);
+    })));
+  },
+);
+
+// グループを抜けた → その人が送った声・受け取った声を消す（本人のアプリからは、もう消せないため）。
+// チャットと、ライブラリに保存した録音と、グループの目覚まし音は残す
+exports.cleanupMember = onDocumentDeleted(
+  { document: 'groups/{groupId}/members/{uid}', region: REGION },
+  async (event) => {
+    const db = getFirestore();
+    const { groupId, uid } = event.params;
+    const gref = db.doc(`groups/${groupId}`);
+    const group = await gref.get();
+    // グループごと消えたときは cleanupGroup が消す。すぐ入り直した人の声は消さない
+    if (!group.exists || (group.get('memberIds') || []).includes(uid)) return;
+    const [voicesTo, voicesFrom, directTo, directFrom, talks, clips] = await Promise.all([
+      gref.collection('voices').where('to', '==', uid).select().get(),
+      gref.collection('voices').where('from', '==', uid).select().get(),
+      gref.collection('direct').where('to', '==', uid).select().get(),
+      gref.collection('direct').where('from', '==', uid).select().get(),
+      gref.collection('talks').where('from', '==', uid).select().get(),
+      gref.collection('clips').where('ownerId', '==', uid).select('title').get(),
+    ]);
+    const sent = clips.docs.filter((d) => d.id !== group.get('groupClipId') && String(d.get('title') || '').endsWith('さんへの録音'));
+    const docs = [voicesTo, voicesFrom, directTo, directFrom, talks].flatMap((s) => s.docs).concat(sent);
+    await Promise.all(docs.map((d) => d.ref.delete()));
   },
 );
 

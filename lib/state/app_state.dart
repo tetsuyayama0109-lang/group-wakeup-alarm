@@ -109,6 +109,52 @@ class AppState extends ChangeNotifier {
       }),
     );
     _subs.add(server.mySettings().listen(_onSettings));
+    _subs.add(server.groupOwner().listen(_onGroupOwner));
+  }
+
+  // ---- グループを抜ける・削除する ----
+
+  String? _groupOwnerId;
+  bool _exiting = false;
+
+  /// このグループを削除できるか（作った人だけ。作った人が抜けたら、次に入った人）。
+  bool get canDeleteGroup => backend != null && _groupOwnerId == myId;
+
+  void _onGroupOwner(String? id) {
+    if (id == null) {
+      // 自分で抜けている途中なら、終わったところで閉じる
+      if (!_exiting) _closeGroup('「$groupName」は削除されたか、抜けたため、一覧に戻りました');
+      return;
+    }
+    _groupOwnerId = id;
+    notifyListeners();
+  }
+
+  /// グループを抜ける。できなければ、画面に出す一言を返す。
+  Future<String?> leaveGroup() =>
+      _exit((b) => b.leaveGroup(_remoteMyName ?? 'メンバー'), '「$groupName」を抜けました');
+
+  /// グループを全員分削除する。できなければ、画面に出す一言を返す。
+  Future<String?> deleteGroup() => _exit((b) => b.deleteGroup(), '「$groupName」を削除しました');
+
+  Future<String?> _exit(Future<void> Function(GroupBackend b) run, String done) async {
+    final b = backend;
+    if (b == null || _exiting) return null;
+    _exiting = true;
+    try {
+      await run(b);
+    } catch (_) {
+      _exiting = false;
+      return 'うまくいきませんでした。通信を確かめて、もう一度お試しください';
+    }
+    _closeGroup(done);
+    return null;
+  }
+
+  void _closeGroup(String notice) {
+    // このグループの時刻で入れてある端末のアラームを消す（ほかのグループのものは残す）
+    if (!alarmOnElsewhere) nativeAlarm?.cancel();
+    groups?.onClosed?.call(notice);
   }
 
   // ---- 声の受け取りとアラームの設定（グループごと） ----
@@ -1254,7 +1300,10 @@ class AppScope extends InheritedNotifier<AppState> {
 
 /// グループの一覧に戻る（入っているグループを選び直す・作る・招待コードで入る）。
 class GroupActions {
-  const GroupActions({required this.showList});
+  const GroupActions({required this.showList, this.onClosed});
 
   final VoidCallback showList;
+
+  /// グループを抜けた・グループがなくなった。一覧に戻り、[notice] をお知らせする。
+  final void Function(String notice)? onClosed;
 }

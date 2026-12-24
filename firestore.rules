@@ -32,7 +32,11 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['groupId'])
         && isMemberAfter(request.resource.data.groupId);
-      allow update, delete: if false;
+      // グループを削除するときだけ、作った人が一緒に消せる
+      allow delete: if signedIn()
+        && request.auth.uid == get(/databases/$(database)/documents/groups/$(resource.data.groupId)).data.memberIds[0]
+        && !existsAfter(/databases/$(database)/documents/groups/$(resource.data.groupId));
+      allow update: if false;
     }
 
     // つなぐための設定（TURN サーバーなど）：ログインした人が読むだけ。書くのは持ち主が Firebase の画面から
@@ -99,12 +103,20 @@ service cloud.firestore {
         && request.resource.data.name is string
         && request.resource.data.name.size() <= 40;
 
-      // 参加：メンバー一覧に自分だけを足す更新は、招待コードを知っている人なら誰でもできる
+      // 参加：メンバー一覧の最後に自分だけを足す更新は、招待コードを知っている人なら誰でもできる
+      // （先頭の人がグループを削除できるので、順番は変えさせない）
       allow update: if signedIn()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds'])
-        && request.resource.data.memberIds.hasAll(resource.data.memberIds)
-        && request.resource.data.memberIds.removeAll(resource.data.memberIds).hasOnly([request.auth.uid])
+        && (request.resource.data.memberIds == resource.data.memberIds
+          || (!(request.auth.uid in resource.data.memberIds)
+            && request.resource.data.memberIds == resource.data.memberIds.concat([request.auth.uid])))
         && request.resource.data.memberIds.size() <= 30;
+
+      // 抜ける：メンバー一覧から自分だけを外す（最後の1人は、抜けるかわりにグループを削除する）
+      allow update: if isMember(groupId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds'])
+        && request.resource.data.memberIds == resource.data.memberIds.removeAll([request.auth.uid])
+        && request.resource.data.memberIds.size() > 0;
 
       // メンバーはグループの目覚まし音を選べる（グループの録音の中から）
       allow update: if isMember(groupId)
@@ -122,7 +134,8 @@ service cloud.firestore {
         && request.resource.data.groupWakeBy.size() <= 20
         && request.resource.data.groupWakeAt == request.time;
 
-      allow delete: if false;
+      // 削除：作った人（メンバー一覧の先頭。抜けたら次に入った人）だけ。中身はサーバーの cleanupGroup が消す
+      allow delete: if signedIn() && request.auth.uid == resource.data.memberIds[0];
 
       match /members/{uid} {
         allow read: if isMember(groupId);
@@ -136,7 +149,8 @@ service cloud.firestore {
         allow update: if isMember(groupId) && request.auth.uid != uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voicesReceived'])
           && request.resource.data.voicesReceived == resource.data.voicesReceived + 1;
-        allow delete: if false;
+        // グループを抜けるときに、自分の情報を消す
+        allow delete: if signedIn() && request.auth.uid == uid && !isMemberAfter(groupId);
       }
 
       match /messages/{messageId} {

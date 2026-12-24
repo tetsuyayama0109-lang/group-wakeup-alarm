@@ -7,10 +7,11 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../platform/web_audio.dart';
 import 'ice_config.dart';
+import 'peer_link.dart';
 import 'voice_quality.dart';
 
 /// 通話の段階。
-enum CallPhase { idle, calling, ringing, connecting, connected, ended }
+enum CallPhase { idle, calling, ringing, connecting, connected, reconnecting, ended }
 
 /// 進行中の通話。
 class CallInfo {
@@ -62,11 +63,10 @@ class CallService {
   final remoteRenderer = RTCVideoRenderer();
   bool _rendererReady = false;
 
-  RTCPeerConnection? _pc;
+  PeerLink? _link;
   MediaStream? _local;
   StreamSubscription<dynamic>? _incomingSub;
   StreamSubscription<dynamic>? _callSub;
-  StreamSubscription<dynamic>? _candSub;
   Timer? _noAnswer;
 
   CollectionReference<Map<String, dynamic>> get _calls => _db.collection('groups').doc(groupId).collection('calls');
@@ -95,12 +95,22 @@ class CallService {
     _rendererReady = true;
   }
 
-  Future<RTCPeerConnection> _open(String callId, {required bool caller}) async {
+  Future<PeerLink> _open(String callId, String peerId, {required bool caller}) async {
     await _ensureRenderer();
     beginWebRecording();
     _local = await navigator.mediaDevices.getUserMedia(clearMicConstraints);
     final pc = await createPeerConnection(await IceConfig.get());
-    _pc = pc;
+    final link = _link = PeerLink(
+      pc: pc,
+      uid: uid,
+      peerId: peerId,
+      caller: caller,
+      twoWay: true,
+      doc: _calls.doc(callId),
+      // Wi-Fi とモバイル通信が切りかわったときなど。すぐには切らず、つなぎ直す
+      onLost: () => phase.value = CallPhase.reconnecting,
+      onGiveUp: hangUp,
+    );
     for (final t in _local!.getAudioTracks()) {
       await pc.addTrack(t, _local!);
     }
@@ -108,27 +118,11 @@ class CallService {
       if (e.streams.isNotEmpty) remoteRenderer.srcObject = e.streams.first;
     };
     pc.onConnectionState = (s) {
-      if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
-        phase.value = CallPhase.connected;
-      } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
-          s == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
-        hangUp();
-      }
+      if (_link != link) return;
+      if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) phase.value = CallPhase.connected;
+      link.onState(s);
     };
-    final doc = _calls.doc(callId);
-    final mine = doc.collection(caller ? 'callerCandidates' : 'calleeCandidates');
-    pc.onIceCandidate = (c) {
-      if (c.candidate == null) return;
-      mine.add({'candidate': c.candidate, 'sdpMid': c.sdpMid, 'sdpMLineIndex': c.sdpMLineIndex, 'from': uid});
-    };
-    _candSub = doc.collection(caller ? 'calleeCandidates' : 'callerCandidates').snapshots().listen((s) {
-      for (final ch in s.docChanges) {
-        if (ch.type != DocumentChangeType.added) continue;
-        final d = ch.doc.data()!;
-        pc.addCandidate(RTCIceCandidate(d['candidate'] as String?, d['sdpMid'] as String?, d['sdpMLineIndex'] as int?));
-      }
-    });
-    return pc;
+    return link;
   }
 
   /// 電話をかける。相手が1分出なければ終わる。
@@ -139,8 +133,13 @@ class CallService {
     current.value = CallInfo(id: doc.id, peerId: toUid, outgoing: true, uuid: uuid);
     phase.value = CallPhase.calling;
     try {
-      final pc = await _open(doc.id, caller: true);
-      final offer = _clear(await pc.createOffer({'offerToReceiveAudio': true}));
+      final link = await _open(doc.id, toUid, caller: true);
+      if (current.value?.id != doc.id) {
+        await _close(); // マイクの許可を待つ間に「終了」を押した
+        return;
+      }
+      final pc = link.pc;
+      final offer = clearDescription(await pc.createOffer({'offerToReceiveAudio': true}));
       await pc.setLocalDescription(offer);
       await doc.set({
         'from': uid,
@@ -149,8 +148,10 @@ class CallService {
         'uuid': uuid,
         'offer': {'type': offer.type, 'sdp': offer.sdp},
         'createdAt': FieldValue.serverTimestamp(),
-      });
+      }).timeout(const Duration(seconds: 15)); // 通信が切れていると返事が来ない
+      if (_link != link) return; // 待っている間に「終了」を押した
       phase.value = CallPhase.ringing;
+      link.listen();
       _callSub = doc.snapshots().listen((s) async {
         final d = s.data();
         if (d == null) return;
@@ -159,6 +160,7 @@ class CallService {
           _noAnswer?.cancel();
           phase.value = CallPhase.connecting;
           await pc.setRemoteDescription(RTCSessionDescription(answer['sdp'] as String?, answer['type'] as String?));
+          link.ready();
         }
         if (d['status'] == 'ended' || d['status'] == 'declined') await _close();
       });
@@ -183,10 +185,13 @@ class CallService {
       uuid: d['uuid'] as String? ?? '',
     );
     phase.value = CallPhase.connecting;
-    final pc = await _open(callId, caller: false);
+    final link = await _open(callId, d['from'] as String, caller: false);
+    final pc = link.pc;
     final offer = d['offer'] as Map<String, dynamic>;
     await pc.setRemoteDescription(RTCSessionDescription(offer['sdp'] as String?, offer['type'] as String?));
-    final answer = _clear(await pc.createAnswer({'offerToReceiveAudio': true}));
+    link.ready();
+    link.listen();
+    final answer = clearDescription(await pc.createAnswer({'offerToReceiveAudio': true}));
     await pc.setLocalDescription(answer);
     await doc.update({
       'status': 'answered',
@@ -204,9 +209,10 @@ class CallService {
   }
 
   /// 通話を終える（相手にも伝わる）。
+  /// サーバーの返事は待たない（通信が切れていると返ってこず、通話の画面が閉じられなくなるため）。
   Future<void> hangUp({String status = 'ended'}) async {
     final c = current.value;
-    if (c != null) await _calls.doc(c.id).update({'status': status}).catchError((Object _) {});
+    if (c != null) unawaited(_calls.doc(c.id).update({'status': status}).catchError((Object _) {}));
     await _close();
   }
 
@@ -220,17 +226,16 @@ class CallService {
   Future<void> _close() async {
     _noAnswer?.cancel();
     await _callSub?.cancel();
-    await _candSub?.cancel();
     _callSub = null;
-    _candSub = null;
     for (final t in _local?.getTracks() ?? const <MediaStreamTrack>[]) {
       await t.stop();
     }
     await _local?.dispose();
     _local = null;
     endWebRecording();
-    await _pc?.close();
-    _pc = null;
+    final link = _link;
+    _link = null;
+    await link?.close();
     if (_rendererReady) remoteRenderer.srcObject = null;
     muted.value = false;
     if (current.value != null) phase.value = CallPhase.ended;
@@ -244,6 +249,3 @@ class CallService {
   }
 }
 
-/// 声の音質の希望を書き足した説明書きにする。
-RTCSessionDescription _clear(RTCSessionDescription d) =>
-    RTCSessionDescription(d.sdp == null ? null : tuneOpus(d.sdp!), d.type);

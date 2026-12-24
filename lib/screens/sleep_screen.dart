@@ -69,7 +69,7 @@ class _SleepScreenState extends State<SleepScreen> {
     final state = AppScope.of(context);
     final at = state.snoozeUntil ?? state.alarmMinute;
     return Scaffold(
-      backgroundColor: const Color(0xFF03080A),
+      backgroundColor: AppColors.alarmBg,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
@@ -80,11 +80,10 @@ class _SleepScreenState extends State<SleepScreen> {
                 formatMinute(state.now.hour * 60 + state.now.minute),
                 style: const TextStyle(
                   fontFamily: numberFont,
-                  fontFamilyFallback: numberFallback,
-                  fontWeight: FontWeight.w300,
+                  fontWeight: FontWeight.w700,
                   fontSize: 96,
                   letterSpacing: -4,
-                  color: Color(0xFF7FA8A3),
+                  color: Color(0xFF8A8A8A),
                 ),
               ),
               const SizedBox(height: 8),
@@ -109,6 +108,7 @@ class _SleepScreenState extends State<SleepScreen> {
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
                       onPressed: () {
                         state.voice.unlock();
                         state.ringOnce();

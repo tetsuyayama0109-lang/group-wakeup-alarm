@@ -32,6 +32,15 @@
             "value": "max-age=604800"
           }
         ]
+      },
+      {
+        "source": "**/MaterialIcons-Regular.otf",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
       }
     ]
   },

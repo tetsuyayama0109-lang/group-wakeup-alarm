@@ -107,7 +107,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
           children: [
-            const Text('WAKE', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
+            const Text('WAKE', style: TextStyle(fontSize: 44, fontWeight: FontWeight.w900, height: 1.1)),
             const SizedBox(height: 6),
             const Text('仲間と起こし合う目覚ましです。', style: TextStyle(color: AppColors.muted)),
             if (widget.onGoogle != null) ...[
@@ -123,14 +123,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             TextField(
               controller: _name,
               onChanged: _clearError,
-              decoration: const InputDecoration(labelText: 'あなたの名前', border: OutlineInputBorder()),
+              decoration: const InputDecoration(labelText: 'あなたの名前'),
             ),
             const SizedBox(height: 16),
             Material(
-              color: AppColors.card,
-              borderRadius: BorderRadius.circular(12),
+              color: AppColors.avatar,
+              borderRadius: BorderRadius.circular(6),
               child: ListTile(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                 title: const Text('起きる時刻'),
                 trailing: Text(
                   formatMinute(_minute),
@@ -156,14 +156,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               TextField(
                 controller: _group,
                 onChanged: _clearError,
-                decoration: const InputDecoration(labelText: 'グループ名（例：朝活チーム）', border: OutlineInputBorder()),
+                decoration: const InputDecoration(labelText: 'グループ名（例：朝活チーム）'),
               )
             else
               TextField(
                 controller: _code,
                 onChanged: _clearError,
                 textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(labelText: '招待コード（6文字）', border: OutlineInputBorder()),
+                decoration: const InputDecoration(labelText: '招待コード（6文字）'),
               ),
             if (_error != null) ...[
               const SizedBox(height: 12),

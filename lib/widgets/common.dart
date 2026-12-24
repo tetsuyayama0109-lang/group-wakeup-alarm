@@ -3,12 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import '../state/models.dart';
 import '../theme.dart';
 
+/// 人の丸いアイコン。名前の1文字目で色が決まる。
 class Avatar extends StatelessWidget {
-  const Avatar(this.label, {super.key, this.size = 44, this.highlight = false, this.ringed = false});
+  const Avatar(this.label, {super.key, this.size = 44, this.dim = false, this.ringed = false});
 
   final String label;
   final double size;
-  final bool highlight;
+
+  /// まだ起きていない人などは、色をつけずに灰色にする。
+  final bool dim;
 
   /// 寝坊中の赤い輪。
   final bool ringed;
@@ -20,19 +23,45 @@ class Avatar extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: highlight ? AppColors.accent : AppColors.avatar,
+        color: dim ? AppColors.avatar : coverColor(label),
         shape: BoxShape.circle,
         border: ringed ? Border.all(color: AppColors.danger, width: 2) : null,
-        boxShadow: highlight ? const [BoxShadow(color: Color(0x995CF2D6), blurRadius: 16)] : null,
       ),
       child: Text(
         label,
         style: TextStyle(
           fontWeight: FontWeight.w700,
           fontSize: size * 0.38,
-          color: highlight ? AppColors.onAccent : AppColors.text,
+          color: dim ? AppColors.muted : AppColors.text,
         ),
       ),
+    );
+  }
+}
+
+/// グループの四角い絵。グループの名前で色が決まる。
+class GroupCover extends StatelessWidget {
+  const GroupCover(this.name, {super.key, this.size = 60, this.child});
+
+  final String name;
+  final double size;
+
+  /// 絵の中に出すもの。なければ、グループ名の1文字目。
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: coverColor(name), borderRadius: BorderRadius.circular(4)),
+      child:
+          child ??
+          Text(
+            name.isEmpty ? '？' : name.characters.first,
+            style: TextStyle(fontWeight: FontWeight.w900, fontSize: size * 0.46, height: 1),
+          ),
     );
   }
 }
@@ -143,8 +172,8 @@ class AppCard extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: background ?? AppColors.card,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: borderColor ?? AppColors.cardLine),
+        borderRadius: BorderRadius.circular(8),
+        border: borderColor == null ? null : Border.all(color: borderColor!),
       ),
       child: child,
     );
@@ -161,31 +190,28 @@ class SegmentTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.cardLine),
-      ),
-      child: Row(
+    // 数が多いときは、1段におさまるように詰める
+    final many = labels.length > 3;
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        spacing: many ? 6 : 8,
         children: [
           for (var i = 0; i < labels.length; i++)
-            Expanded(
-              child: Semantics(
-                selected: i == selected,
-                button: true,
-                child: TextButton(
-                  onPressed: () => onSelect(i),
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(44, 40),
-                    backgroundColor: i == selected ? AppColors.accent : Colors.transparent,
-                    foregroundColor: i == selected ? AppColors.onAccent : AppColors.muted,
-                    textStyle: const TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w700, fontSize: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  child: Text(labels[i]),
+            Semantics(
+              selected: i == selected,
+              button: true,
+              child: TextButton(
+                onPressed: () => onSelect(i),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(44, 38),
+                  padding: EdgeInsets.symmetric(horizontal: many ? 9 : 18),
+                  backgroundColor: i == selected ? AppColors.accent : AppColors.avatar,
+                  foregroundColor: i == selected ? AppColors.onAccent : AppColors.text,
+                  textStyle: const TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w700, fontSize: 14),
+                  shape: const StadiumBorder(),
                 ),
+                child: Text(labels[i]),
               ),
             ),
         ],
@@ -198,113 +224,4 @@ void showToast(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 3)));
-}
-
-/// 何人起きたかを示す光る輪。中央に時刻。
-class WakeRing extends StatelessWidget {
-  const WakeRing({
-    super.key,
-    required this.time,
-    required this.awake,
-    required this.total,
-    this.late = 0,
-    this.size = 190,
-  });
-
-  final String time;
-  final int awake;
-  final int total;
-  final int late;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final ratio = total == 0 ? 0.0 : awake / total;
-    return Semantics(
-      label: '$time、$total人中$awake人が起きた${late > 0 ? '、$late人が寝坊中' : ''}',
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(end: ratio),
-          duration: const Duration(milliseconds: 900),
-          curve: Curves.easeOutCubic,
-          builder: (context, value, _) => CustomPaint(
-            painter: _RingPainter(value),
-            child: Center(
-              child: ExcludeSemantics(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      time,
-                      style: TextStyle(
-                        fontFamily: numberFont,
-                        fontFamilyFallback: numberFallback,
-                        fontWeight: FontWeight.w300,
-                        fontSize: size * 0.27,
-                        letterSpacing: -2,
-                        height: 1,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '$awake / $total 人が起きた',
-                      style: const TextStyle(color: AppColors.muted, fontSize: 13, fontWeight: FontWeight.w700),
-                    ),
-                    if (late > 0)
-                      Text(
-                        '$late人が寝坊中',
-                        style: const TextStyle(color: AppColors.late, fontSize: 13, fontWeight: FontWeight.w700),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RingPainter extends CustomPainter {
-  _RingPainter(this.value);
-
-  final double value;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final stroke = size.width * 0.04;
-    final rect = Offset.zero & size;
-    final arcRect = rect.deflate(stroke);
-    canvas.drawArc(
-      arcRect,
-      0,
-      6.2832,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke
-        ..color = const Color(0x14FFFFFF),
-    );
-    if (value <= 0) return;
-    final sweep = 6.2832 * value;
-    final glow = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke * 2.2
-      ..strokeCap = StrokeCap.round
-      ..color = const Color(0x665CF2D6)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
-    final line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round
-      ..color = AppColors.accent;
-    canvas.drawArc(arcRect, -1.5708, sweep, false, glow);
-    canvas.drawArc(arcRect, -1.5708, sweep, false, line);
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter old) => old.value != value;
 }
