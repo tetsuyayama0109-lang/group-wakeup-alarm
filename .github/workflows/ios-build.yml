@@ -1,4 +1,4 @@
-# iPhoneアプリがビルドできるかを、GitHubのMac（macOS 26 / Xcode 26）で確かめる。
+# iPhoneアプリがビルドできるかを、GitHubのMac（macOS 15）で確かめる。
 # 署名はしない（Apple Developer 登録後に、TestFlightへ配る手順を足す）。
 name: iPhoneアプリのビルド確認
 
@@ -19,13 +19,13 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Xcode 26 を使う
+      - name: 最新の Xcode を使う
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           xcodebuild -version
       - uses: subosito/flutter-action@v2
         with:
