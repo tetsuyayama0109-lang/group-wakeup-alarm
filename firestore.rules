@@ -153,6 +153,22 @@ service cloud.firestore {
         allow delete: if signedIn() && request.auth.uid == uid && !isMemberAfter(groupId);
       }
 
+      // 人のアイコン：同じグループの人だけが見られて、自分の分だけ変えられる。小さな写真か、絵と色
+      match /icons/{uid} {
+        allow read: if isMember(groupId);
+        allow create, update: if isMember(groupId) && request.auth.uid == uid
+          && ((request.resource.data.keys().hasOnly(['photo'])
+              && request.resource.data.photo is bytes
+              && request.resource.data.photo.size() <= 60000)
+            || (request.resource.data.keys().hasOnly(['symbol', 'color'])
+              && request.resource.data.symbol is string
+              && request.resource.data.symbol.size() <= 20
+              && request.resource.data.color is int
+              && request.resource.data.color >= 0
+              && request.resource.data.color < 8));
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+
       match /messages/{messageId} {
         allow read: if isMember(groupId);
         allow create: if isMember(groupId)

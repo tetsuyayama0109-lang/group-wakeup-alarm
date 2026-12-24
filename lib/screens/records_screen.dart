@@ -63,7 +63,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
                     ),
                   ),
                 ),
-                Avatar(r.name.characters.first, size: 36),
+                Avatar(r.name.characters.first, icon: r.icon, size: 36),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(r.name, style: const TextStyle(fontWeight: FontWeight.w700)),

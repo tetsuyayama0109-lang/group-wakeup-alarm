@@ -79,6 +79,12 @@ abstract class GroupBackend {
   Stream<List<RemoteMember>> members();
   Stream<List<ChatMessage>> messages();
 
+  /// メンバーが自分で決めたアイコン（メンバーのIDごと）。
+  Stream<Map<String, MemberIcon>> icons();
+
+  /// 自分のアイコンを変える（入っているグループ全部）。null なら文字のアイコンに戻す。
+  Future<void> setIcon(MemberIcon? icon);
+
   Future<void> markAwake(DateTime at);
   /// チャットに送る。声のメッセージは [audio]（WAV）をつける。
   Future<void> addMessage(ChatKind kind, String text, {Uint8List? audio});

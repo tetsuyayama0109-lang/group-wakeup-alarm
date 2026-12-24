@@ -115,6 +115,7 @@ class FirestoreBackend implements GroupBackend {
         'groupIds': FieldValue.arrayUnion([group.id]),
       }, SetOptions(merge: true));
     await batch.commit();
+    _shareIcon(db, uid, group.id).ignore();
     return FirestoreBackend._(db, uid, group.id, groupName, code);
   }
 
@@ -143,8 +144,65 @@ class FirestoreBackend implements GroupBackend {
         'groupIds': FieldValue.arrayUnion([groupId]),
       }, SetOptions(merge: true));
     await batch.commit();
+    _shareIcon(db, uid, groupId).ignore();
     final snap = await group.get();
     return FirestoreBackend._(db, uid, groupId, snap['name'] as String, normalized);
+  }
+
+  static DocumentReference<Map<String, dynamic>> _iconRef(FirebaseFirestore db, String groupId, String uid) =>
+      db.collection('groups').doc(groupId).collection('icons').doc(uid);
+
+  /// 前に決めたアイコンを、新しく入ったグループでも使う。
+  static Future<void> _shareIcon(FirebaseFirestore db, String uid, String groupId) async {
+    final icon = (await db.collection('users').doc(uid).get()).data()?['icon'];
+    if (icon is Map<String, dynamic>) await _iconRef(db, groupId, uid).set(icon);
+  }
+
+  static MemberIcon? _iconFrom(Map<String, dynamic> d) {
+    final photo = d['photo'];
+    final symbol = d['symbol'];
+    final color = d['color'];
+    if (photo is Blob) return MemberIcon(photo: photo.bytes);
+    return symbol is String ? MemberIcon(symbol: symbol, color: color is int ? color : 0) : null;
+  }
+
+  // 写真は groups/{id}/members とは別に置く（起きた時刻が変わるたびに、写真まで読み直さないように）
+  @override
+  Stream<Map<String, MemberIcon>> icons() => _group.collection('icons').snapshots().map((s) {
+    final icons = <String, MemberIcon>{};
+    for (final d in s.docs) {
+      final icon = _iconFrom(d.data());
+      if (icon != null) icons[d.id] = icon;
+    }
+    return icons;
+  });
+
+  @override
+  Future<void> setIcon(MemberIcon? icon) async {
+    final photo = icon?.photo;
+    final data = icon == null
+        ? null
+        : photo != null
+        ? <String, dynamic>{'photo': Blob(photo)}
+        : <String, dynamic>{'symbol': icon.symbol, 'color': icon.color};
+    final userRef = _db.collection('users').doc(uid);
+    final here = _iconRef(_db, groupId, uid);
+    final batch = _db.batch()..set(userRef, {'icon': data ?? FieldValue.delete()}, SetOptions(merge: true));
+    data == null ? batch.delete(here) : batch.set(here, data);
+    await batch.commit();
+    // ほかのグループにも。もう無いグループがまざっていても、残りは続ける
+    final others = _groupIdsOf((await userRef.get()).data() ?? const {})..remove(groupId);
+    await Future.wait([
+      for (final id in others)
+        () async {
+          final ref = _iconRef(_db, id, uid);
+          try {
+            await (data == null ? ref.delete() : ref.set(data));
+          } on FirebaseException catch (e) {
+            if (e.code != 'permission-denied' && e.code != 'not-found') rethrow;
+          }
+        }(),
+    ]);
   }
 
   static Map<String, dynamic> _memberData(String name, int plannedMinute) => {

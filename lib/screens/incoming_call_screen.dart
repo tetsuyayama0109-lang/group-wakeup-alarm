@@ -29,7 +29,7 @@ class IncomingCallScreen extends StatelessWidget {
             children: [
               Text('WAKE · ${state.groupName}', style: const TextStyle(color: _muted, fontSize: 14)),
               const SizedBox(height: 12),
-              Avatar(caller.initial, size: 120),
+              Avatar(caller.initial, icon: caller.icon, size: 120),
               const SizedBox(height: 12),
               Text(caller.name, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900)),
               const Text('着信中', style: TextStyle(color: _muted, fontSize: 15)),
