@@ -114,5 +114,6 @@ cd test_rules && npm install && npm test   # ルールのテスト（Node.js と
 1. **本物のiPhoneアプリ**（持ち主の希望）：画面が消えていてもマナーモードでも鳴るアラーム（AlarmKit, iOS 26+）、ロック中に声が届く、本物の電話の着信（CallKit + PushKit）。
    - **Apple Developer 登録（年12,800円）は持ち主の希望で「一番最後」。** それまで登録を求めない。
    - Appleの鍵が要る関数（`notifyTalk` / `notifyDirectTalk` / `ringCall`）は `APPLE_READY=1` のときだけ公開。登録後に、ワークフローへ `APPLE_READY=1` と Secret Manager の鍵（`APNS_*`）を足す。
+   - Appleでログイン（`lib/auth/apple_auth.dart`）のボタンは、`AppleAuth.ready` を true にするまで本番に出ない（お試しURLにだけ出る）。Apple Developer と Firebase の設定が終わってから true にする。
    - 配布は TestFlight。ビルドはGitHubのMac、またはクラウドMac（Codemagic など。アカウント作成は事前に持ち主に確認）。
 2. Android：端末のアラーム（`setAlarmClock`）・全画面通知・止めるまで鳴る音は作ってある（`android/app/src/main/kotlin`）。実機ではまだ確かめていない。

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'audio/walkie.dart';
 
+import 'auth/apple_auth.dart';
 import 'auth/google_auth.dart';
 import 'audio/native_alarm.dart';
 
@@ -94,6 +95,7 @@ class _LiveAppState extends State<LiveApp> {
       if (on && _error != null) _restore();
     });
     GoogleAuth.accountChanged.addListener(_onAccountChanged);
+    AppleAuth.accountChanged.addListener(_onAccountChanged);
     _restore();
   }
 
@@ -200,6 +202,7 @@ class _LiveAppState extends State<LiveApp> {
   @override
   void dispose() {
     GoogleAuth.accountChanged.removeListener(_onAccountChanged);
+    AppleAuth.accountChanged.removeListener(_onAccountChanged);
     _network?.cancel();
     _takeOpen()();
     super.dispose();
@@ -280,7 +283,12 @@ class _LiveAppState extends State<LiveApp> {
         },
       );
     } else {
-      home = OnboardingScreen(onGoogle: GoogleAuth.signIn, onCreate: _create, onJoin: _join);
+      home = OnboardingScreen(
+        onGoogle: GoogleAuth.signIn,
+        onApple: AppleAuth.available ? AppleAuth.signIn : null,
+        onCreate: _create,
+        onJoin: _join,
+      );
     }
     return MaterialApp(
       title: 'WAKE',

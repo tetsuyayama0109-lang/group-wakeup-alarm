@@ -138,3 +138,10 @@ ThemeData buildTheme() {
     bottomSheetTheme: const BottomSheetThemeData(backgroundColor: AppColors.sheet),
   );
 }
+
+/// Appleのボタン。黒い画面でも見えるように、Appleの決まりにある「白地に黒」を使う。
+final appleButtonStyle = FilledButton.styleFrom(
+  backgroundColor: Colors.white,
+  foregroundColor: Colors.black,
+  textStyle: const TextStyle(fontFamily: 'NotoSansJP', fontWeight: FontWeight.w700, fontSize: 14),
+);
