@@ -38,6 +38,8 @@ class AppState extends ChangeNotifier {
       voice = voice ?? DeviceVoiceIO() {
     groupClipId = '';
     _subs.add(server.members().listen(_onMembers));
+    // 読めなくても文字のアイコンが出るので、失敗は知らせない
+    _subs.add(server.icons().listen(_onIcons, onError: (Object _) {}));
     _subs.add(
       server.blockedUsers().listen((b) {
         _blocked = b;
@@ -110,6 +112,34 @@ class AppState extends ChangeNotifier {
     );
     _subs.add(server.mySettings().listen(_onSettings));
     _subs.add(server.groupOwner().listen(_onGroupOwner));
+  }
+
+  // ---- 人のアイコン ----
+
+  Map<String, MemberIcon> _icons = const {};
+
+  void _onIcons(Map<String, MemberIcon> icons) {
+    _icons = icons;
+    for (final m in members) {
+      m.icon = icons[m.id];
+    }
+    notifyListeners();
+  }
+
+  /// 自分のアイコンを変える。null なら文字のアイコンに戻す。できなければ、画面に出す一言を返す。
+  Future<String?> setMyIcon(MemberIcon? icon) async {
+    try {
+      // 通信が切れていると返事が来ないので、待つのは20秒まで
+      await backend?.setIcon(icon).timeout(const Duration(seconds: 20));
+    } catch (_) {
+      return 'アイコンを保存できませんでした。通信を確かめて、もう一度お試しください';
+    }
+    _onIcons({
+      for (final e in _icons.entries)
+        if (e.key != myId) e.key: e.value,
+      myId: ?icon,
+    });
+    return null;
   }
 
   // ---- グループを抜ける・削除する ----
@@ -477,6 +507,7 @@ class AppState extends ChangeNotifier {
               plannedMinute: r.plannedMinute,
               wokeMinute: wokeMinute,
               voicesReceived: r.voicesReceived,
+              icon: _icons[r.id],
               status: wokeMinute != null ? WakeStatus.awake : notAwakeStatus(nowMinute, r.plannedMinute),
             );
           }(),
@@ -1081,6 +1112,7 @@ class AppState extends ChangeNotifier {
         for (final m in members)
           WakeRecord(
             name: m.name,
+            icon: m.icon,
             minute: m.wokeMinute,
             late: m.wokeMinute != null && m.wokeMinute! > m.plannedMinute + 10,
           ),
@@ -1091,6 +1123,7 @@ class AppState extends ChangeNotifier {
         for (final l in _wakeLogs.where((l) => l.day == key))
           WakeRecord(
             name: l.uid == myId ? me.name : (members.where((m) => m.id == l.uid).firstOrNull?.name ?? '元メンバー'),
+            icon: _icons[l.uid],
             minute: l.minute,
             late: l.minute > l.planned + 10,
           ),

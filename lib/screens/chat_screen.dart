@@ -198,13 +198,14 @@ class _Bubble extends StatelessWidget {
             ),
           )
         : Text(message.text, style: TextStyle(color: fg, fontSize: 14, height: 1.5));
+    final from = state.members.where((m) => m.id == message.from).firstOrNull;
     final time = message.minute == null ? '' : formatMinute(message.minute!);
-    return Column(
+    final bubble = Column(
       crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
         if (!mine && showName && message.from != null)
           Text(
-            state.members.where((m) => m.id == message.from).firstOrNull?.name ?? '退出したメンバー',
+            from?.name ?? '退出したメンバー',
             style: const TextStyle(fontSize: 11, color: AppColors.muted),
           ),
         const SizedBox(height: 3),
@@ -227,6 +228,16 @@ class _Bubble extends StatelessWidget {
             Text(time, style: const TextStyle(fontSize: 10, color: AppColors.muted)),
           ],
         ),
+      ],
+    );
+    if (mine) return bubble;
+    // ほかの人のメッセージは、続けて送った分の最初にだけアイコンを出す
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(width: 32, child: showName ? Avatar(from?.initial ?? '？', icon: from?.icon, size: 32) : null),
+        const SizedBox(width: 8),
+        Expanded(child: bubble),
       ],
     );
   }

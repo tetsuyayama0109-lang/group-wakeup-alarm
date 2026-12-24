@@ -30,6 +30,16 @@ class FakeBackend implements GroupBackend {
   @override
   Stream<List<ChatMessage>> messages() => messagesCtrl.stream;
 
+  final iconsCtrl = StreamController<Map<String, MemberIcon>>.broadcast();
+  bool failIcon = false;
+  @override
+  Stream<Map<String, MemberIcon>> icons() => iconsCtrl.stream;
+  @override
+  Future<void> setIcon(MemberIcon? icon) async {
+    if (failIcon) throw StateError('offline');
+    calls.add('icon ${icon?.symbol} ${icon?.color}');
+  }
+
   @override
   Future<void> markAwake(DateTime at) async => calls.add('awake ${at.hour}:${at.minute}');
   @override
@@ -199,6 +209,40 @@ void main() {
     expect(s.member('u3').status, WakeStatus.sleeping);
     expect(s.member('u4').status, WakeStatus.beforeAlarm);
     expect(s.inviteCode, 'ABC234');
+  });
+
+  test('人のアイコン：届いたら出て、メンバーが読み直されても残る。読めなくても困らない', () async {
+    final (b, s) = await setup();
+    expect(s.member('u2').icon, isNull);
+    b.iconsCtrl.add({'u2': const MemberIcon(symbol: 'paw', color: 3)});
+    await Future<void>.delayed(Duration.zero);
+    expect(s.member('u2').icon?.symbol, 'paw');
+    b.membersCtrl.add([
+      const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 430),
+      RemoteMember(id: 'u2', name: 'さき', plannedMinute: 420, wokeAt: DateTime(2026, 12, 20, 6, 50)),
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.member('u2').icon?.color, 3);
+    expect(s.wakeOrder(now).first.icon?.symbol, 'paw');
+    b.iconsCtrl.addError(StateError('読めない'));
+    await Future<void>.delayed(Duration.zero);
+    expect(s.lastError, isNull);
+  });
+
+  test('自分のアイコンを変える・戻す。保存できなければ、前のまま理由を返す', () async {
+    final (b, s) = await setup();
+    b.iconsCtrl.add({'u2': const MemberIcon(symbol: 'paw')});
+    await Future<void>.delayed(Duration.zero);
+    expect(await s.setMyIcon(const MemberIcon(symbol: 'sun', color: 2)), isNull);
+    expect(b.calls, contains('icon sun 2'));
+    expect(s.me.icon?.symbol, 'sun');
+    expect(s.member('u2').icon?.symbol, 'paw', reason: 'ほかの人のアイコンは変わらない');
+    b.failIcon = true;
+    expect(await s.setMyIcon(null), contains('保存できませんでした'));
+    expect(s.me.icon?.symbol, 'sun');
+    b.failIcon = false;
+    expect(await s.setMyIcon(null), isNull);
+    expect(s.me.icon, isNull);
   });
 
   test('ご意見はサーバーに送られる', () async {

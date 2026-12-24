@@ -3,14 +3,43 @@ import 'package:material_ui/material_ui.dart';
 import '../state/models.dart';
 import '../theme.dart';
 
-/// 人の丸いアイコン。名前の1文字目で色が決まる。
+/// アイコンに選べる絵。名前（左）で保存しているので、あとから変えない。
+const iconSymbols = <String, ({IconData icon, String label})>{
+  'sun': (icon: Icons.wb_sunny, label: '太陽'),
+  'moon': (icon: Icons.bedtime, label: '月'),
+  'star': (icon: Icons.star, label: '星'),
+  'heart': (icon: Icons.favorite, label: 'ハート'),
+  'bolt': (icon: Icons.bolt, label: 'いなずま'),
+  'fire': (icon: Icons.local_fire_department, label: '火'),
+  'paw': (icon: Icons.pets, label: '肉球'),
+  'flower': (icon: Icons.local_florist, label: '花'),
+  'tree': (icon: Icons.park, label: '木'),
+  'coffee': (icon: Icons.local_cafe, label: 'コーヒー'),
+  'ramen': (icon: Icons.ramen_dining, label: 'ラーメン'),
+  'icecream': (icon: Icons.icecream, label: 'アイス'),
+  'cake': (icon: Icons.cake, label: 'ケーキ'),
+  'music': (icon: Icons.music_note, label: '音楽'),
+  'headphones': (icon: Icons.headphones, label: 'ヘッドホン'),
+  'game': (icon: Icons.sports_esports, label: 'ゲーム'),
+  'soccer': (icon: Icons.sports_soccer, label: 'サッカー'),
+  'basketball': (icon: Icons.sports_basketball, label: 'バスケットボール'),
+  'baseball': (icon: Icons.sports_baseball, label: '野球'),
+  'run': (icon: Icons.directions_run, label: '走る人'),
+  'bike': (icon: Icons.directions_bike, label: '自転車'),
+  'book': (icon: Icons.menu_book, label: '本'),
+  'camera': (icon: Icons.camera_alt, label: 'カメラ'),
+  'rocket': (icon: Icons.rocket_launch, label: 'ロケット'),
+};
+
+/// 人の丸いアイコン。自分で決めた写真や絵。なければ名前の1文字目で、色も名前で決まる。
 class Avatar extends StatelessWidget {
-  const Avatar(this.label, {super.key, this.size = 44, this.dim = false, this.ringed = false});
+  const Avatar(this.label, {super.key, this.icon, this.size = 44, this.dim = false, this.ringed = false});
 
   final String label;
+  final MemberIcon? icon;
   final double size;
 
-  /// まだ起きていない人などは、色をつけずに灰色にする。
+  /// まだ起きていない人などは、文字なら灰色に、写真や絵なら暗くする。
   final bool dim;
 
   /// 寝坊中の赤い輪。
@@ -18,16 +47,11 @@ class Avatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: dim ? AppColors.avatar : coverColor(label),
-        shape: BoxShape.circle,
-        border: ringed ? Border.all(color: AppColors.danger, width: 2) : null,
-      ),
-      child: Text(
+    final photo = icon?.photo;
+    final symbol = iconSymbols[icon?.symbol];
+    final letter = _circle(
+      dim ? AppColors.avatar : coverColor(label),
+      Text(
         label,
         style: TextStyle(
           fontWeight: FontWeight.w700,
@@ -36,7 +60,47 @@ class Avatar extends StatelessWidget {
         ),
       ),
     );
+    final Widget face;
+    if (photo != null) {
+      face = ClipOval(
+        child: Image.memory(
+          photo,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          excludeFromSemantics: true,
+          errorBuilder: (_, _, _) => letter, // こわれた写真なら文字を出す
+        ),
+      );
+    } else if (symbol != null) {
+      face = _circle(
+        coverColors[icon!.color.clamp(0, coverColors.length - 1)],
+        Icon(symbol.icon, size: size * 0.56, color: AppColors.text),
+      );
+    } else {
+      face = letter;
+    }
+    return Container(
+      width: size,
+      height: size,
+      foregroundDecoration: ringed
+          ? BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.danger, width: 2),
+            )
+          : null,
+      child: dim && (photo != null || symbol != null) ? Opacity(opacity: 0.5, child: face) : face,
+    );
   }
+
+  Widget _circle(Color color, Widget child) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    child: child,
+  );
 }
 
 /// グループの四角い絵。グループの名前で色が決まる。

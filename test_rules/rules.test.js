@@ -334,3 +334,24 @@ test('参加するとき、一覧の先頭に入って「作った人」にな�
   await createGroup('alice');
   await assertFails(updateDoc(doc(db('eve'), 'groups', 'g1'), { memberIds: ['eve', 'alice'] }));
 });
+
+test('アイコンは自分の分だけ変えられて、同じグループの人だけが見られる', async () => {
+  await createGroup('alice');
+  await join('bob');
+  const icon = (uid, owner = uid) => doc(db(uid), `groups/g1/icons/${owner}`);
+  await assertSucceeds(setDoc(icon('alice'), { symbol: 'sun', color: 2 }));
+  await assertSucceeds(setDoc(icon('alice'), { photo: Bytes.fromUint8Array(new Uint8Array(60000)) }));
+  await assertSucceeds(getDoc(icon('bob', 'alice')));
+  await assertSucceeds(getDocs(collection(db('bob'), 'groups/g1/icons')));
+  await assertFails(getDoc(icon('eve', 'alice')));
+  await assertFails(setDoc(icon('eve'), { symbol: 'sun', color: 2 }));
+  await assertFails(setDoc(icon('bob', 'alice'), { symbol: 'sun', color: 2 }));
+  await assertFails(deleteDoc(icon('bob', 'alice')));
+  // 大きすぎる写真や、決まった形でないものは置けない
+  await assertFails(setDoc(icon('alice'), { photo: Bytes.fromUint8Array(new Uint8Array(60001)) }));
+  await assertFails(setDoc(icon('alice'), { photo: 'https://example.com/a.jpg' }));
+  await assertFails(setDoc(icon('alice'), { symbol: 'sun', color: 8 }));
+  await assertFails(setDoc(icon('alice'), { symbol: 'sun', color: 2, memo: 'x' }));
+  await assertFails(setDoc(icon('alice'), {}));
+  await assertSucceeds(deleteDoc(icon('alice')));
+});

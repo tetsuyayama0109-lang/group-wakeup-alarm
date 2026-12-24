@@ -32,6 +32,20 @@ WakeStatus notAwakeStatus(int nowMinute, int plannedMinute) {
   return WakeStatus.noRecord;
 }
 
+/// 人が自分で決めたアイコン。写真か、絵（[symbol]）と色のどちらか。
+class MemberIcon {
+  const MemberIcon({this.photo, this.symbol, this.color = 0});
+
+  /// 正方形の小さなJPEG。
+  final Uint8List? photo;
+
+  /// 絵の名前（widgets/common.dart の iconSymbols）。
+  final String? symbol;
+
+  /// 絵のうしろの色（theme.dart の coverColors の番号）。
+  final int color;
+}
+
 /// グループのメンバー。
 class Member {
   Member({
@@ -41,6 +55,7 @@ class Member {
     this.status = WakeStatus.beforeAlarm,
     this.wokeMinute,
     this.voicesReceived = 0,
+    this.icon,
   });
 
   final String id;
@@ -53,6 +68,9 @@ class Member {
   /// 起きた時刻（0:00からの分）。まだなら null。
   int? wokeMinute;
   int voicesReceived;
+
+  /// 自分で決めたアイコン。なければ null（名前の1文字目を出す）。
+  MemberIcon? icon;
 
   String get initial => name.characters.first;
 }
@@ -138,11 +156,12 @@ class WorldPost {
 
 /// ランキングやカレンダーの1行。
 class WakeRecord {
-  const WakeRecord({required this.name, this.minute, this.late = false});
+  const WakeRecord({required this.name, this.minute, this.late = false, this.icon});
 
   final String name;
   final int? minute;
   final bool late;
+  final MemberIcon? icon;
 }
 
 String formatMinute(int minute) => '${minute ~/ 60}:${(minute % 60).toString().padLeft(2, '0')}';

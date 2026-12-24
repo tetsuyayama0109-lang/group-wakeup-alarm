@@ -110,7 +110,7 @@ exports.cleanupGroup = onDocumentDeleted(
   },
 );
 
-// グループを抜けた → その人が送った声・受け取った声を消す（本人のアプリからは、もう消せないため）。
+// グループを抜けた → その人のアイコンと、送った声・受け取った声を消す（本人のアプリからは、もう消せないため）。
 // チャットと、ライブラリに保存した録音と、グループの目覚まし音は残す
 exports.cleanupMember = onDocumentDeleted(
   { document: 'groups/{groupId}/members/{uid}', region: REGION },
@@ -131,7 +131,7 @@ exports.cleanupMember = onDocumentDeleted(
     ]);
     const sent = clips.docs.filter((d) => d.id !== group.get('groupClipId') && String(d.get('title') || '').endsWith('さんへの録音'));
     const docs = [voicesTo, voicesFrom, directTo, directFrom, talks].flatMap((s) => s.docs).concat(sent);
-    await Promise.all(docs.map((d) => d.ref.delete()));
+    await Promise.all([gref.collection('icons').doc(uid).delete(), ...docs.map((d) => d.ref.delete())]);
   },
 );
 

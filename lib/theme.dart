@@ -30,7 +30,8 @@ abstract final class AppColors {
   static const alarmMuted = muted;
 }
 
-const _covers = [
+/// グループや人の色。人のアイコンの色は、この並びの番号で保存しているので、順番を変えない。
+const coverColors = [
   Color(0xFFC2185B),
   Color(0xFF1E5FD0),
   Color(0xFF7B3FC4),
@@ -47,7 +48,7 @@ Color coverColor(String name) {
   for (final c in name.runes) {
     h = (h * 31 + c) % 1000003;
   }
-  return _covers[h % _covers.length];
+  return coverColors[h % coverColors.length];
 }
 
 /// メッセージを書く、丸い入力らん。

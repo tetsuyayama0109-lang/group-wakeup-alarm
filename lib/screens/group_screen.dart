@@ -12,6 +12,7 @@ import '../widgets/time_wheel.dart';
 import '../widgets/common.dart';
 import '../widgets/feedback_sheet.dart';
 import '../widgets/group_exit.dart';
+import '../widgets/icon_sheet.dart';
 import '../widgets/talk_button.dart';
 import 'alarm_screen.dart';
 import 'direct_walkie.dart';
@@ -293,7 +294,10 @@ class _MemberCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Avatar(member.initial, size: 48, dim: !awake, ringed: _late),
+              if (member.id == state.myId)
+                _MyAvatar(member: member, dim: !awake, ringed: _late)
+              else
+                Avatar(member.initial, icon: member.icon, size: 48, dim: !awake, ringed: _late),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -365,6 +369,45 @@ class _MemberCard extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// 自分のアイコン。押すと変えられる（えんぴつの印つき）。
+class _MyAvatar extends StatelessWidget {
+  const _MyAvatar({required this.member, required this.dim, required this.ringed});
+
+  final Member member;
+  final bool dim;
+  final bool ringed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'アイコンを変える',
+      onTap: () => showIconSheet(context),
+      excludeSemantics: true,
+      child: InkWell(
+        key: const ValueKey('my-icon'),
+        customBorder: const CircleBorder(),
+        onTap: () => showIconSheet(context),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Avatar(member.initial, icon: member.icon, size: 48, dim: dim, ringed: ringed),
+            const Positioned(
+              right: -3,
+              bottom: -3,
+              child: CircleAvatar(
+                radius: 10,
+                backgroundColor: AppColors.text,
+                child: Icon(Icons.edit, size: 12, color: AppColors.onAccent),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -539,7 +582,7 @@ class _ReceivedVoices extends StatelessWidget {
             ListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
-              leading: Avatar(v.from?.initial ?? '？', size: 32),
+              leading: Avatar(v.from?.initial ?? '？', icon: v.from?.icon, size: 32),
               title: Text('${v.from?.name ?? 'メンバー'}さんから'),
               subtitle: Text(
                 '${v.at.hour}:${v.at.minute.toString().padLeft(2, '0')} · ${v.clip.seconds}秒',

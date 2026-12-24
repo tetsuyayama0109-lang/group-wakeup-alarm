@@ -284,7 +284,7 @@ class PickMemberScreen extends StatelessWidget {
               child: ListTile(
                 minTileHeight: 64,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                leading: Avatar(m.initial, size: 40),
+                leading: Avatar(m.initial, icon: m.icon, size: 40),
                 title: Text(m.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                 trailing: StatusPill(m.status),
                 onTap: () {

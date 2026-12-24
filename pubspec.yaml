@@ -45,6 +45,8 @@ dependencies:
   flutter_webrtc: ^1.8.0
   flutter_callkit_incoming: ^3.1.6
   share_plus: ^13.3.1
+  image_picker: ^1.2.4
+  image: 4.13.1
 
 dev_dependencies:
   flutter_test:

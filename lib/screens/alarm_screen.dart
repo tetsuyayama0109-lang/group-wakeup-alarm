@@ -108,7 +108,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
                   children: [
                     Row(
                       children: [
-                        Avatar(sender?.initial ?? '♪'),
+                        Avatar(sender?.initial ?? '♪', icon: sender?.icon),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
