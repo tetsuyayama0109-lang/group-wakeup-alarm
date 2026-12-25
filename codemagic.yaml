@@ -25,9 +25,6 @@ workflows:
     integrations:
       app_store_connect: "App Store Connect"
     environment:
-      ios_signing:
-        distribution_type: app_store
-        bundle_identifier: com.groupwakeup.groupWakeup
       flutter: 3.50.3
       xcode: 26.4
       groups:
