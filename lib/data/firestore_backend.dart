@@ -253,6 +253,7 @@ class FirestoreBackend implements GroupBackend {
             () {
               final at = (d.data()['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now();
               return ChatMessage(
+                id: d.id,
                 kind: ChatKind.values.byName(d['kind'] as String),
                 text: d['text'] as String,
                 from: d.data()['from'] as String?,
@@ -345,6 +346,15 @@ class FirestoreBackend implements GroupBackend {
     'hour': hour,
     'postId': postId,
     'postUid': postUid,
+    'by': uid,
+    'createdAt': FieldValue.serverTimestamp(),
+  });
+
+  @override
+  Future<void> reportChatMessage(String messageId, String messageFrom) => _db.collection('chatReports').add({
+    'groupId': groupId,
+    'messageId': messageId,
+    'messageFrom': messageFrom,
     'by': uid,
     'createdAt': FieldValue.serverTimestamp(),
   });
@@ -460,6 +470,19 @@ class FirestoreBackend implements GroupBackend {
       if (user['alarmGroupId'] == groupId) 'alarmGroupId': others.isEmpty ? FieldValue.delete() : '',
     }, SetOptions(merge: true));
   });
+
+  @override
+  Future<void> deleteAccount() async {
+    final auth = FirebaseAuth.instance;
+    final user = auth.currentUser;
+    if (user == null) return;
+    // サーバー側の片づけを頼む（グループからの退出、投稿の削除など）
+    await _db.collection('accountDeletions').doc(uid).set({
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    // ログインを消す（Firebaseの認証アカウント）
+    await user.delete();
+  }
 
   /// アラームをまだ一度も決めていなければ、このグループをオンにする（はじめてのグループ・前からの人）。
   static Future<void> ensureAlarmGroup(String uid, String groupId) async {
