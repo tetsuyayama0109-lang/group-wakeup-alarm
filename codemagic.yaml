@@ -1,0 +1,49 @@
+# Codemagic で iOS アプリをビルドして TestFlight にアップロードする。
+# https://docs.codemagic.io/yaml-quick-start/building-a-flutter-app/
+workflows:
+  ios-testflight:
+    name: TestFlight へアップロード
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: 3.50.3
+      xcode: latest
+      groups:
+        - app_store_connect
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.groupwakeup.groupWakeup
+    scripts:
+      - name: CocoaPods の依存を取得
+        script: |
+          cd ios && pod install
+      - name: Flutter のパッケージを取得
+        script: |
+          flutter pub get
+      - name: iOS ビルドを準備
+        script: |
+          flutter build ios --release --config-only \
+            --build-name=1.0.0 \
+            --build-number=$PROJECT_BUILD_NUMBER
+      - name: アーカイブ（署名つき）
+        script: |
+          xcodebuild archive \
+            -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -archivePath build/Runner.xcarchive \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGN_STYLE=Automatic \
+            DEVELOPMENT_TEAM=FUZA669Z4Q
+      - name: IPA をエクスポート
+        script: |
+          xcodebuild -exportArchive \
+            -archivePath build/Runner.xcarchive \
+            -exportOptionsPlist ios/ExportOptions.plist \
+            -exportPath build/export
+    artifacts:
+      - build/export/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
