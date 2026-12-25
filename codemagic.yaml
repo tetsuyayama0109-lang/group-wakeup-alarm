@@ -1,0 +1,67 @@
+# Codemagic CI/CD — WAKE iOS アプリを TestFlight へアップロード
+#
+# 事前準備（Codemagic の Web 画面で）:
+#
+#   1. https://codemagic.io でアカウントを作り、このリポジトリを追加
+#
+#   2. Teams → 自分のチーム → Integrations → App Store Connect で API キーを追加
+#      - Key ID / Issuer ID / .p8 ファイルを登録
+#      - 統合名を "App Store Connect" にする（下の integrations: と合わせる）
+#
+#   3. Teams → 自分のチーム → Settings → Environment variables で
+#      CERTIFICATE_PRIVATE_KEY を追加（署名証明書に使う RSA 秘密鍵）
+#      - 作り方: Git Bash で ssh-keygen -t rsa -b 2048 -m PEM -f ~/certificate_key -q -N ""
+#      - ~/certificate_key の中身をコピーして値に貼り付ける
+#      - Group: signing, Secure: ON にする
+#
+#   4. ダッシュボードから手動で「Start new build」→
+#      workflow "ios-testflight" を選んで実行
+
+workflows:
+  ios-testflight:
+    name: TestFlight へアップロード
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: "App Store Connect"
+    environment:
+      flutter: 3.50.3
+      xcode: 26.4
+      groups:
+        - signing
+    scripts:
+      - name: Flutter パッケージを取得
+        script: flutter packages get
+
+      - name: キーチェーンを準備
+        script: keychain initialize
+
+      - name: 署名ファイルを Apple から取得
+        script: |
+          app-store-connect fetch-signing-files \
+            "com.groupwakeup.groupWakeup" \
+            --type IOS_APP_STORE \
+            --create
+
+      - name: 証明書をキーチェーンに追加
+        script: keychain add-certificates
+
+      - name: Xcode プロジェクトに署名を設定
+        script: xcode-project use-profiles
+
+      - name: IPA をビルド
+        script: |
+          flutter build ipa --release \
+            --build-name=1.0.0 \
+            --build-number=$PROJECT_BUILD_NUMBER \
+            --export-options-plist=/Users/builder/export_options.plist
+
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        cancel_previous_submissions: true
