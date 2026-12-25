@@ -1,0 +1,35 @@
+workflows:
+  ios-testflight:
+    name: TestFlight へアップロード
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: Codemagic
+    environment:
+      flutter: 3.50.3
+      xcode: 26
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.groupwakeup.groupWakeup
+    scripts:
+      - name: 署名プロファイルを適用
+        script: xcode-project use-profiles
+
+      - name: Flutter パッケージ取得
+        script: flutter pub get
+
+      - name: iOS ビルド（IPA）
+        script: |
+          flutter build ipa --release \
+            --build-name=1.0.0 \
+            --build-number=$PROJECT_BUILD_NUMBER \
+            --export-options-plist=/Users/builder/export_options.plist
+
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
