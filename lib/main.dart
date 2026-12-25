@@ -24,6 +24,7 @@ import 'screens/home_shell.dart';
 import 'screens/onboarding_screen.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
+import 'widgets/safety.dart';
 import 'widgets/offline_banner.dart';
 
 /// `--dart-define=DEMO=true` で起動すると、Firebaseを使わず仮データで動く。
@@ -126,6 +127,7 @@ class _LiveAppState extends State<LiveApp> {
         _uid = r.uid;
         _error = null;
         _hasGroups = b != null;
+        _hasData = r.hasData;
       });
       Push.register(r.uid);
       Push.refreshWeb(r.uid);
@@ -136,6 +138,24 @@ class _LiveAppState extends State<LiveApp> {
 
   /// グループに入っているか（入っていれば、最初にグループの一覧を出す）。
   bool _hasGroups = false;
+
+  /// サーバーに何か残っているか（グループに入っていなくても、アカウントを削除できるようにする）。
+  bool _hasData = false;
+
+  /// アカウントを削除して、はじめての画面に戻る。
+  Future<void> _deleteAccount() async {
+    await FirestoreBackend.deleteAccount(_uid!);
+    const NativeAlarm().cancel();
+    if (!mounted) return;
+    setState(() {
+      _uid = null;
+      _hasGroups = false;
+      _hasData = false;
+      _addMode = null;
+      _notice = 'アカウントを削除しました。残っているデータは、数分のうちにサーバーから消えます';
+    });
+    await _restore();
+  }
 
   /// 一覧から「グループを作る」「招待コードで入る」を開いた。
   int? _addMode;
@@ -273,6 +293,12 @@ class _LiveAppState extends State<LiveApp> {
           _addMode = 1;
           _notice = null;
         }),
+        onBlocked: (context) => showBlockedSheet(
+          context,
+          load: () => FirestoreBackend.blockedFor(uid),
+          unblock: (id) => FirestoreBackend.unblockFor(uid, id),
+        ),
+        onDeleteAccount: _deleteAccount,
         onFeedback: (text) async {
           try {
             await FirestoreBackend.sendFeedbackFor(uid, text);
@@ -286,6 +312,8 @@ class _LiveAppState extends State<LiveApp> {
       home = OnboardingScreen(
         onGoogle: GoogleAuth.signIn,
         onApple: AppleAuth.available ? AppleAuth.signIn : null,
+        onDeleteAccount: _hasData ? _deleteAccount : null,
+        notice: _notice,
         onCreate: _create,
         onJoin: _join,
       );

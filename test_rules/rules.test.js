@@ -355,3 +355,53 @@ test('アイコンは自分の分だけ変えられて、同じグループの�
   await assertFails(setDoc(icon('alice'), {}));
   await assertSucceeds(deleteDoc(icon('alice')));
 });
+
+test('ブロックした人からは、声・個人あてのトランシーバー・電話が届かない。解除すれば届く', async () => {
+  await createGroup('alice');
+  await join('bob');
+  await join('carol');
+  const at = () => ({ createdAt: serverTimestamp() });
+  const audio = Bytes.fromUint8Array(new Uint8Array(100));
+  await assertSucceeds(setDoc(doc(db('bob'), 'groups/g1/clips/c1'), clip('bob')));
+  const sends = (from, to) => [
+    ['voices', { from, to, clipId: 'c1', ...at() }],
+    ['direct', { from, to, seconds: 2, audio, ...at() }],
+    ['calls', { from, to, status: 'ringing', uuid: 'u', offer: { type: 'offer', sdp: 'x' }, ...at() }],
+    ['live', { from, to, status: 'offer', offer: { type: 'offer', sdp: 'x' }, ...at() }],
+  ];
+  const sendAll = async (check, from, to) => {
+    for (const [name, data] of sends(from, to)) await check(addDoc(collection(db(from), `groups/g1/${name}`), data));
+  };
+  await sendAll(assertSucceeds, 'bob', 'alice');
+  await assertSucceeds(updateDoc(doc(db('alice'), 'users/alice'), { blocked: arrayUnion('bob') }));
+  await sendAll(assertFails, 'bob', 'alice');
+  await sendAll(assertSucceeds, 'bob', 'carol'); // ブロックしていない人には届く
+  await sendAll(assertSucceeds, 'carol', 'alice');
+  await assertFails(updateDoc(doc(db('bob'), 'users/alice'), { blocked: [] })); // 自分で解除はできない
+  await assertSucceeds(updateDoc(doc(db('alice'), 'users/alice'), { blocked: arrayRemove('bob') }));
+  await sendAll(assertSucceeds, 'bob', 'alice');
+});
+
+test('グループの中の通報は、同じグループの人が自分の名前で送れて、だれも読めない', async () => {
+  await createGroup('alice');
+  await join('bob');
+  const rep = (by, extra = {}) => ({ groupId: 'g1', targetUid: 'alice', reason: 'harassment', by, createdAt: serverTimestamp(), ...extra });
+  const send = (uid, data) => addDoc(collection(db(uid), 'reports'), data);
+  await assertSucceeds(send('bob', rep('bob')));
+  await assertSucceeds(send('bob', rep('bob', { messageId: 'm1' })));
+  await assertFails(send('bob', rep('carol')));
+  await assertFails(send('eve', rep('eve')));
+  await assertFails(send('alice', rep('alice'))); // 自分は通報できない
+  await assertFails(send('bob', rep('bob', { reason: '自由な文' })));
+  await assertFails(send('bob', rep('bob', { memo: 'x' })));
+  await assertFails(getDocs(collection(db('bob'), 'reports')));
+});
+
+test('アカウントの削除は、自分の分だけ申し込める', async () => {
+  const req = { createdAt: serverTimestamp() };
+  await assertFails(setDoc(doc(db('bob'), 'deletionRequests/alice'), req));
+  await assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), 'deletionRequests/alice'), req));
+  await assertFails(setDoc(doc(db('alice'), 'deletionRequests/alice'), { ...req, uid: 'bob' }));
+  await assertSucceeds(setDoc(doc(db('alice'), 'deletionRequests/alice'), req));
+  await assertFails(getDoc(doc(db('bob'), 'deletionRequests/alice')));
+});

@@ -12,6 +12,8 @@ import 'group_backend.dart';
 /// Firestoreのデータの形:
 ///   users/{uid}                      { name, groupId }
 ///   inviteCodes/{code}               { groupId }
+///   reports/{id}                     { groupId, targetUid, messageId?, reason, by, createdAt }  通報
+///   deletionRequests/{uid}           { createdAt }  アカウント削除の申し込み
 ///   groups/{groupId}                 { name, inviteCode, memberIds[], createdAt }
 ///   groups/{groupId}/members/{uid}   { name, plannedMinute, wokeAt, voicesReceived }
 ///   groups/{groupId}/messages/{id}   { kind, text, from, createdAt }
@@ -35,7 +37,7 @@ class FirestoreBackend implements GroupBackend {
   DocumentReference<Map<String, dynamic>> get _group => _db.collection('groups').doc(groupId);
 
   /// 匿名でログインし、すでにグループに入っていればそのバックエンドを返す。
-  static Future<({String uid, FirestoreBackend? backend})> restore() async {
+  static Future<({String uid, FirestoreBackend? backend, bool hasData})> restore() async {
     final auth = FirebaseAuth.instance;
     final user = auth.currentUser ?? (await auth.signInAnonymously()).user!;
     final db = FirebaseFirestore.instance;
@@ -47,13 +49,14 @@ class FirestoreBackend implements GroupBackend {
         if (!group.exists) continue;
         return (
           uid: user.uid,
+          hasData: true,
           backend: FirestoreBackend._(db, user.uid, id, group['name'] as String, group['inviteCode'] as String),
         );
       } on FirebaseException catch (e) {
         if (e.code != 'permission-denied' && e.code != 'not-found') rethrow;
       }
     }
-    return (uid: user.uid, backend: null);
+    return (uid: user.uid, backend: null, hasData: data.isNotEmpty || !user.isAnonymous);
   }
 
   /// 入っているグループのID。最後に開いていたものが先頭。
@@ -253,6 +256,7 @@ class FirestoreBackend implements GroupBackend {
             () {
               final at = (d.data()['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now();
               return ChatMessage(
+                id: d.id,
                 kind: ChatKind.values.byName(d['kind'] as String),
                 text: d['text'] as String,
                 from: d.data()['from'] as String?,
@@ -350,16 +354,56 @@ class FirestoreBackend implements GroupBackend {
   });
 
   @override
-  Stream<Set<String>> blockedUsers() => _db
-      .collection('users')
-      .doc(uid)
-      .snapshots()
-      .map((d) => {...((d.data()?['blocked'] as List?) ?? const []).whereType<String>()});
+  Future<void> reportMember(String targetUid, ReportReason reason, {String? messageId}) =>
+      _db.collection('reports').add({
+        'groupId': groupId,
+        'targetUid': targetUid,
+        'messageId': ?messageId,
+        'reason': reason.name,
+        'by': uid,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
 
   @override
-  Future<void> blockUser(String other) => _db.collection('users').doc(uid).set({
+  Stream<Map<String, String>> blockedUsers() =>
+      _db.collection('users').doc(uid).snapshots().map((d) => _blockedFrom(d.data()));
+
+  static Map<String, String> _blockedFrom(Map<String, dynamic>? user) {
+    final names = user?['blockedNames'];
+    return {
+      for (final id in ((user?['blocked'] as List?) ?? const []).whereType<String>())
+        id: (names is Map ? names[id] as String? : null) ?? '',
+    };
+  }
+
+  @override
+  Future<void> blockUser(String other, String name) => _db.collection('users').doc(uid).set({
     'blocked': FieldValue.arrayUnion([other]),
+    'blockedNames': {other: name},
   }, SetOptions(merge: true));
+
+  @override
+  Future<void> unblockUser(String other) => unblockFor(uid, other);
+
+  /// グループの一覧で使う：ブロックした人を読む・解除する。
+  static Future<Map<String, String>> blockedFor(String uid) async =>
+      _blockedFrom((await FirebaseFirestore.instance.collection('users').doc(uid).get()).data());
+
+  static Future<void> unblockFor(String uid, String other) =>
+      FirebaseFirestore.instance.collection('users').doc(uid).set({
+        'blocked': FieldValue.arrayRemove([other]),
+        'blockedNames': {other: FieldValue.delete()},
+      }, SetOptions(merge: true));
+
+  /// アカウントの削除を申し込んで、この端末からログアウトする。データはサーバーの deleteAccount がすべて消す。
+  /// 通信が切れているときに申し込みがあとから届かないよう、すぐ失敗するまとめ書きを使う。
+  static Future<void> deleteAccount(String uid) async {
+    final db = FirebaseFirestore.instance;
+    await db.runTransaction((tx) async {
+      tx.set(db.collection('deletionRequests').doc(uid), {'createdAt': FieldValue.serverTimestamp()});
+    });
+    await FirebaseAuth.instance.signOut();
+  }
 
   @override
   Stream<bool> worldRulesAgreed() =>
@@ -453,6 +497,8 @@ class FirestoreBackend implements GroupBackend {
     final others = _groupIdsOf(user)..remove(groupId);
     tx.set(userRef, {
       'groupIds': FieldValue.arrayRemove([groupId]),
+      // 抜けたグループに残るチャットや録音も、アカウントを削除したときに消せるように覚えておく
+      if (!deleteAll && rest.isNotEmpty) 'leftGroupIds': FieldValue.arrayUnion([groupId]),
       'muteVoices': FieldValue.arrayRemove([groupId]),
       'muteTalks': FieldValue.arrayRemove([groupId]),
       if (user['groupId'] == groupId) 'groupId': others.isEmpty ? FieldValue.delete() : others.last,

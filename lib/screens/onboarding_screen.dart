@@ -4,6 +4,7 @@ import '../state/models.dart';
 import '../theme.dart';
 import 'terms_screen.dart';
 import '../widgets/time_wheel.dart';
+import '../widgets/account_delete.dart';
 import '../widgets/common.dart';
 
 /// はじめての人：名前と起きる時刻を決めて、グループを作るか招待コードで入る。
@@ -15,7 +16,15 @@ class OnboardingScreen extends StatefulWidget {
     this.onGoogle,
     this.onApple,
     this.startWithJoin = false,
+    this.onDeleteAccount,
+    this.notice,
   });
+
+  /// アカウントを削除する（グループは抜けたが、データが残っている人）。失敗したら例外を投げる。
+  final Future<void> Function()? onDeleteAccount;
+
+  /// 開いたときに上に出すお知らせ（「アカウントを削除しました」など）。
+  final String? notice;
 
   /// 最初から「招待コードで入る」を選んでおく。
   final bool startWithJoin;
@@ -134,6 +143,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             const Text('WAKE', style: TextStyle(fontSize: 44, fontWeight: FontWeight.w900, height: 1.1)),
             const SizedBox(height: 6),
             const Text('仲間と起こし合う目覚ましです。', style: TextStyle(color: AppColors.muted)),
+            if (widget.notice case final notice?) ...[
+              const SizedBox(height: 16),
+              AppCard(child: Text(notice)),
+            ],
             if (widget.onApple != null || widget.onGoogle != null) ...[
               const SizedBox(height: 16),
               const Text(
@@ -228,6 +241,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TermsScreen())),
               child: const Text('利用規約とプライバシーポリシーを読む'),
             ),
+            if (widget.onDeleteAccount != null) Center(child: AccountDeleteButton(delete: widget.onDeleteAccount!)),
           ],
         ),
       ),

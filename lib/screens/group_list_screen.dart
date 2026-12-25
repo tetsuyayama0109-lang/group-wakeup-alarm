@@ -6,6 +6,7 @@ import '../data/group_backend.dart';
 import '../platform/network.dart';
 import '../state/models.dart';
 import '../theme.dart';
+import '../widgets/account_delete.dart';
 import '../widgets/common.dart';
 import '../widgets/feedback_sheet.dart';
 
@@ -20,6 +21,8 @@ class GroupListScreen extends StatefulWidget {
     required this.onCreate,
     required this.onJoin,
     this.onFeedback,
+    this.onBlocked,
+    this.onDeleteAccount,
     this.network,
     this.notice,
   });
@@ -45,6 +48,12 @@ class GroupListScreen extends StatefulWidget {
 
   /// 「ご意見・こまったこと」を送る。送れなければ、画面に出す一言を返す。
   final Future<String?> Function(String text)? onFeedback;
+
+  /// 「ブロックした人」を開く。
+  final void Function(BuildContext context)? onBlocked;
+
+  /// アカウントを削除する。失敗したら例外を投げる。
+  final Future<void> Function()? onDeleteAccount;
 
   @override
   State<GroupListScreen> createState() => _GroupListScreenState();
@@ -187,6 +196,16 @@ class _GroupListScreenState extends State<GroupListScreen> {
                 const SizedBox(height: 16),
                 Center(child: FeedbackButton(send: widget.onFeedback!)),
               ],
+              if (widget.onBlocked != null)
+                Center(
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(foregroundColor: AppColors.muted),
+                    onPressed: () => widget.onBlocked!(context),
+                    icon: const Icon(Icons.block, size: 18),
+                    label: const Text('ブロックした人', style: TextStyle(fontFamily: 'NotoSansJP')),
+                  ),
+                ),
+              if (widget.onDeleteAccount != null) Center(child: AccountDeleteButton(delete: widget.onDeleteAccount!)),
             ],
           ),
         ),

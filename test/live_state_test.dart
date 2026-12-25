@@ -5,9 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:group_wakeup/audio/native_alarm.dart';
 import 'package:group_wakeup/audio/voice_io.dart';
 import 'package:group_wakeup/data/group_backend.dart';
+import 'package:group_wakeup/screens/chat_screen.dart';
 import 'package:group_wakeup/state/app_state.dart';
 import 'package:group_wakeup/state/models.dart';
+import 'package:group_wakeup/theme.dart';
+import 'package:group_wakeup/widgets/account_delete.dart';
 import 'package:group_wakeup/widgets/group_exit.dart';
+import 'package:group_wakeup/widgets/safety.dart';
 import 'package:material_ui/material_ui.dart' show MaterialApp, Scaffold, SizedBox;
 
 /// サーバーの代わり。送られた操作を記録し、流すデータを手で決められる。
@@ -113,7 +117,7 @@ class FakeBackend implements GroupBackend {
   Stream<List<WakeLog>> wakeLogs() => wakeCtl.stream;
 
   final worldCtl = StreamController<List<WorldPost>>.broadcast();
-  final blockedCtl = StreamController<Set<String>>.broadcast();
+  final blockedCtl = StreamController<Map<String, String>>.broadcast();
   int? watchedHour;
   @override
   Stream<List<WorldPost>> worldPosts(int hour) {
@@ -129,9 +133,20 @@ class FakeBackend implements GroupBackend {
   @override
   Future<void> reportWorldPost(int hour, String postId, String postUid) async => calls.add('report $postId $postUid');
   @override
-  Stream<Set<String>> blockedUsers() => blockedCtl.stream;
+  Stream<Map<String, String>> blockedUsers() => blockedCtl.stream;
+  bool failSafety = false;
+  void _safety(String call) {
+    if (failSafety) throw StateError('offline');
+    calls.add(call);
+  }
+
   @override
-  Future<void> blockUser(String uid) async => calls.add('block $uid');
+  Future<void> reportMember(String targetUid, ReportReason reason, {String? messageId}) async =>
+      _safety('reportMember $targetUid ${reason.name} $messageId');
+  @override
+  Future<void> blockUser(String uid, String name) async => _safety('block $uid $name');
+  @override
+  Future<void> unblockUser(String uid) async => _safety('unblock $uid');
   @override
   Stream<bool> worldRulesAgreed() => const Stream.empty();
   @override
@@ -368,7 +383,7 @@ void main() {
 
     await s.reportWorld(s.worldPosts.first);
     expect(s.worldPosts.map((p) => p.id), ['p2', 'p3']);
-    await s.blockWorld(s.worldPosts.first);
+    await s.block(s.worldPosts.first.uid, s.worldPosts.first.name);
     expect(s.worldPosts.map((p) => p.id), ['p3']);
     await s.deleteWorldPost(s.worldPosts.first);
     expect(s.worldPosts, isEmpty);
@@ -376,7 +391,7 @@ void main() {
       b.calls.where(
         (c) => c.startsWith('world') || c.startsWith('report') || c.startsWith('block') || c.startsWith('wdel'),
       ),
-      ['world 7 てつや おはよう！', 'report p1 x', 'block y', 'wdel p3'],
+      ['world 7 てつや おはよう！', 'report p1 x', 'block y はなこ', 'wdel p3'],
     );
   });
 
@@ -838,5 +853,101 @@ void main() {
     expect(b.calls, contains('delete'));
     await tester.pumpWidget(const SizedBox());
     s.dispose();
+  });
+
+  test('ブロックすると、その人のチャットと声が消え、解除すると戻る。保存できなければ元のまま', () async {
+    final (b, s) = await setup();
+    b.messagesCtrl.add([
+      ChatMessage(id: 'm1', kind: ChatKind.text, text: 'いやな文', from: 'u2'),
+      ChatMessage(id: 'm2', kind: ChatKind.text, text: 'おはよう', from: 'u3'),
+      ChatMessage(id: 'm3', kind: ChatKind.system, text: 'さきさんが6:50に起きました', from: 'u2'),
+    ]);
+    b.clipsCtrl.add([VoiceClip(id: 'c1', title: '声', seconds: 1, by: '', audio: Uint8List(10), ownerId: 'u2', remote: true)]);
+    b.voicesCtrl.add([RemoteVoice(id: 'v1', from: 'u2', to: 'u1', clipId: 'c1', at: now)]);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.voicesForMe, hasLength(1));
+    b.failSafety = true;
+    expect(await s.block('u2', 'さき'), contains('保存できませんでした'));
+    expect(s.isBlocked('u2'), isFalse);
+    expect(s.chat, hasLength(3));
+    b.failSafety = false;
+    expect(await s.block('u2', 'さき'), isNull);
+    expect(b.calls.last, 'block u2 さき');
+    expect(s.chat.map((m) => m.id), ['m2', 'm3']);
+    expect(s.voicesForMe, isEmpty);
+    // ブロック中に新しく届いても、お知らせも未読も出ない
+    b.messagesCtrl.add([...s.chat, ChatMessage(id: 'm4', kind: ChatKind.text, text: 'ねえ', from: 'u2')]);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.unreadChat, 0);
+    expect(await s.unblock('u2'), isNull);
+    expect(s.chat.map((m) => m.id), contains('m4'));
+  });
+
+  testWidgets('チャットの「…」から理由を選んで通報でき、そのメッセージは消える。送れなければ残る', (tester) async {
+    final b = FakeBackend();
+    final s = AppState.live(b, now: now, voice: FakeVoiceIO());
+    addTearDown(s.dispose);
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: AppScope(state: s, child: const ChatScreen())));
+    b.membersCtrl.add([
+      const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 430),
+      const RemoteMember(id: 'u2', name: 'さき', plannedMinute: 420),
+    ]);
+    b.messagesCtrl.add([
+      ChatMessage(id: 'm1', kind: ChatKind.text, text: 'いやな文', from: 'u2'),
+      ChatMessage(id: 'm2', kind: ChatKind.text, text: '自分の文', from: 'u1'),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.byType(SafetyMenu), findsOneWidget, reason: '自分のメッセージには出ない');
+    Future<void> report() async {
+      await tester.tap(find.byType(SafetyMenu));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('このメッセージを通報する'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('いやがらせ・悪口'));
+      await tester.pumpAndSettle();
+    }
+
+    b.failSafety = true;
+    await report();
+    expect(find.textContaining('通報を送れませんでした'), findsOneWidget);
+    expect(find.text('いやな文'), findsOneWidget);
+    b.failSafety = false;
+    await report();
+    expect(b.calls.last, 'reportMember u2 harassment m1');
+    expect(find.text('いやな文'), findsNothing);
+    expect(find.textContaining('通報しました'), findsOneWidget);
+  });
+
+  testWidgets('アカウントの削除は、確かめてから動く。失敗したら理由が出て、もう一度押せる', (tester) async {
+    var count = 0;
+    var fail = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: Scaffold(
+          body: AccountDeleteButton(
+            delete: () async {
+              count++;
+              if (fail) throw StateError('offline');
+            },
+          ),
+        ),
+      ),
+    );
+    Future<void> press(String answer) async {
+      await tester.tap(find.text('アカウントを削除する'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(answer));
+      await tester.pumpAndSettle();
+    }
+
+    await press('やめる');
+    expect(count, 0);
+    await press('削除する');
+    expect(count, 1);
+    expect(find.textContaining('削除できませんでした'), findsOneWidget);
+    fail = false;
+    await press('削除する');
+    expect(count, 2);
   });
 }

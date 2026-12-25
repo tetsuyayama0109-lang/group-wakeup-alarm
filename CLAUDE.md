@@ -31,6 +31,8 @@
 - グループチャット（文字・声・ひとことボタン、起床イベントの自動投稿）。
 - 届いた声・トランシーバー録音は24時間でアプリが自動削除。送った声は「ライブラリに保存する？」で選ぶ。
 - ログイン：匿名で始めて、Googleとつなげられる。
+- 通報・ブロック：チャットとホームのメンバーの「…」から。通報は `reports`（運営が Firebase の画面で読む）。ブロックは `users/{uid}.blocked`。声・個人あてトランシーバー・電話は `firestore.rules`、通知は `functions/` が止める。解除はグループの一覧の「ブロックした人」。
+- アカウントの削除：グループの一覧のいちばん下。アプリは `deletionRequests/{uid}` を書くだけで、データとログインの登録は `functions/` の `deleteAccount` が消す。新しくデータを保存する場所を増やしたら、`deleteAccount` と `test_rules/functions.test.js` にも足す。
 - デザイン：音楽アプリ風。黒い画面（#121212）に、枠のないリスト、丸いボタン、グループごとの色（名前で自動で決まる）。ホームの上はグループの色が黒へ溶ける。アクセントは緑 #35e06f。光・ぼかし・半透明のカードは使わない。Spotifyの緑・ロゴは使わない。かっこいい次世代感があって、わかりやすいこと。
 
 ## 技術構成
@@ -95,6 +97,7 @@ flutter test                          # アプリのテスト
 flutter run -d chrome                 # Web版を手元で
 flutter run --dart-define=DEMO=true   # Firebaseなし・仮データ
 cd test_rules && npm install && npm test   # ルールのテスト（Node.js と Java 21 が必要）
+npm run test:functions                # アカウント削除のテスト（test_rules の中で。先に functions で npm ci）
 ```
 
 ## つまずいた点（同じ失敗をしないために）
@@ -113,8 +116,9 @@ cd test_rules && npm install && npm test   # ルールのテスト（Node.js と
 ## 残っている作業
 
 1. **本物のiPhoneアプリ**（持ち主の希望）：画面が消えていてもマナーモードでも鳴るアラーム（AlarmKit, iOS 26+）、ロック中に声が届く、本物の電話の着信（CallKit + PushKit）。
-   - **Apple Developer 登録（年12,800円）は持ち主の希望で「一番最後」。** それまで登録を求めない。
+   - **Apple Developer は登録済み。** 登録を求めない。
    - Appleの鍵が要る関数（`notifyTalk` / `notifyDirectTalk` / `ringCall`）は `APPLE_READY=1` のときだけ公開。登録後に、ワークフローへ `APPLE_READY=1` と Secret Manager の鍵（`APNS_*`）を足す。
    - Appleでログイン（`lib/auth/apple_auth.dart`）のボタンは、`AppleAuth.ready` を true にするまで本番に出ない（お試しURLにだけ出る）。Apple Developer と Firebase の設定が終わってから true にする。
-   - 配布は TestFlight。ビルドはGitHubのMac、またはクラウドMac（Codemagic など。アカウント作成は事前に持ち主に確認）。
+   - 配布は TestFlight。GitHubのMacが割り当てられず進まなかったため、Codemagic（`codemagic.yaml`）で行う。先に画面で用意するものは、そのファイルの先頭に書いてある。
+   - Appleでログインを出すときは、`deleteAccount` で Apple 側のつながりも取り消す（Appleの決まり）。
 2. Android：端末のアラーム（`setAlarmClock`）・全画面通知・止めるまで鳴る音は作ってある（`android/app/src/main/kotlin`）。実機ではまだ確かめていない。

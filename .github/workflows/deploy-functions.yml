@@ -33,5 +33,5 @@ jobs:
           gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
           gcloud services enable cloudbilling.googleapis.com eventarc.googleapis.com pubsub.googleapis.com run.googleapis.com --project group-wakeup --quiet
           npx --yes firebase-tools@14 deploy --project group-wakeup --non-interactive --force \
-            --only functions:notifyVoice,functions:notifyMessage,functions:notifyWebTalk,functions:notifyWebDirect,functions:notifyWebCall,functions:cleanupGroup,functions:cleanupMember
+            --only functions:notifyVoice,functions:notifyMessage,functions:notifyWebTalk,functions:notifyWebDirect,functions:notifyWebCall,functions:cleanupGroup,functions:cleanupMember,functions:deleteAccount
           rm -f "$RUNNER_TEMP/sa.json"

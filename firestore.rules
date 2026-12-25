@@ -20,6 +20,12 @@ service cloud.firestore {
         && request.auth.uid in getAfter(/databases/$(database)/documents/groups/$(groupId)).data.memberIds;
     }
 
+    // 相手（uid）が自分をブロックしているか。ブロックされていたら、その人あての声・電話は送れない
+    function notBlockedBy(uid) {
+      let user = /databases/$(database)/documents/users/$(uid);
+      return !exists(user) || !(request.auth.uid in get(user).data.get('blocked', []));
+    }
+
     // 自分のユーザー情報は自分だけ
     match /users/{uid} {
       allow read, write: if signedIn() && request.auth.uid == uid;
@@ -89,6 +95,32 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.by == request.auth.uid
         && request.resource.data.keys().hasOnly(['hour', 'postId', 'postUid', 'by', 'createdAt'])
+        && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if false;
+    }
+
+    // グループの中の通報：同じグループの人が送れて、読めるのは運営（管理画面）だけ
+    match /reports/{reportId} {
+      allow create: if signedIn()
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.keys().hasOnly(['groupId', 'targetUid', 'messageId', 'reason', 'by', 'createdAt'])
+        && request.resource.data.groupId is string
+        && isMember(request.resource.data.groupId)
+        && request.resource.data.targetUid is string
+        && request.resource.data.targetUid.size() <= 128
+        && request.resource.data.targetUid != request.auth.uid
+        && request.resource.data.reason in ['harassment', 'sexual', 'impersonation', 'spam', 'other']
+        && (!('messageId' in request.resource.data) || (request.resource.data.messageId is string
+            && request.resource.data.messageId.size() <= 128))
+        && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if false;
+    }
+
+    // アカウントの削除の申し込み：自分の分だけ。実際に消すのはサーバーの deleteAccount
+    match /deletionRequests/{uid} {
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['createdAt'])
         && request.resource.data.createdAt == request.time;
       allow read, update, delete: if false;
     }
@@ -225,6 +257,7 @@ service cloud.firestore {
           && request.resource.data.from == request.auth.uid
           && request.resource.data.to != request.auth.uid
           && request.resource.data.to in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds
+          && notBlockedBy(request.resource.data.to)
           && request.resource.data.keys().hasOnly(['from', 'to', 'status', 'uuid', 'offer', 'createdAt'])
           && request.resource.data.status == 'ringing'
           && request.resource.data.createdAt == request.time;
@@ -249,6 +282,7 @@ service cloud.firestore {
           && request.resource.data.from == request.auth.uid
           && request.resource.data.keys().hasOnly(['to', 'from', 'clipId', 'createdAt'])
           && request.resource.data.to in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds
+          && notBlockedBy(request.resource.data.to)
           && exists(/databases/$(database)/documents/groups/$(groupId)/clips/$(request.resource.data.clipId))
           && request.resource.data.createdAt == request.time;
         // 古くなった記録は、送った人か受け取った人が消せる
@@ -284,6 +318,7 @@ service cloud.firestore {
           && request.resource.data.from == request.auth.uid
           && request.resource.data.to != request.auth.uid
           && request.resource.data.to in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds
+          && notBlockedBy(request.resource.data.to)
           && request.resource.data.keys().hasOnly(['from', 'to', 'status', 'offer', 'createdAt'])
           && request.resource.data.status == 'offer'
           && request.resource.data.createdAt == request.time;
@@ -311,6 +346,7 @@ service cloud.firestore {
           && request.resource.data.to is string
           && request.resource.data.to != request.auth.uid
           && request.resource.data.to in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds
+          && notBlockedBy(request.resource.data.to)
           && request.resource.data.keys().hasOnly(['from', 'to', 'seconds', 'audio', 'createdAt'])
           && request.resource.data.seconds is int
           && request.resource.data.seconds >= 1

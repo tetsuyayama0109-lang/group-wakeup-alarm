@@ -1,9 +1,9 @@
-# サーバーの決まり（firestore.rules）のテスト。決まりを変えたプルリクエストで自動で動く。
+# サーバーの決まり（firestore.rules）と、データを消す仕組み（functions/）のテスト。変えたプルリクエストで自動で動く。
 name: サーバーの決まりのテスト
 
 on:
   pull_request:
-    paths: ['firestore.rules', 'test_rules/**', '.github/workflows/rules-test.yml']
+    paths: ['firestore.rules', 'functions/**', 'test_rules/**', '.github/workflows/rules-test.yml']
   workflow_dispatch:
 
 permissions:
@@ -24,5 +24,9 @@ jobs:
           java-version: 21
       - run: npm ci
         working-directory: test_rules
+      - run: npm ci
+        working-directory: functions
       - run: npm test
+        working-directory: test_rules
+      - run: npm run test:functions
         working-directory: test_rules
