@@ -173,6 +173,9 @@ abstract class GroupBackend {
   /// 運営に通報する。
   Future<void> reportWorldPost(int hour, String postId, String postUid);
 
+  /// グループチャットのメッセージを通報する。
+  Future<void> reportChatMessage(String messageId, String messageFrom);
+
   /// ブロックした人（自分にだけ見えなくなる）。
   Stream<Set<String>> blockedUsers();
   Future<void> blockUser(String uid);
@@ -199,6 +202,9 @@ abstract class GroupBackend {
 
   /// グループを全員分まとめて削除する（作った人だけ）。
   Future<void> deleteGroup();
+
+  /// アカウントを削除する。入っているグループすべてから抜け、ユーザーの情報とログインを消す。
+  Future<void> deleteAccount();
 }
 
 /// 1日1回の「起きた」記録。

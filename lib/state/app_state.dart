@@ -167,6 +167,19 @@ class AppState extends ChangeNotifier {
   /// グループを全員分削除する。できなければ、画面に出す一言を返す。
   Future<String?> deleteGroup() => _exit((b) => b.deleteGroup(), '「$groupName」を削除しました');
 
+  /// アカウントを削除する（すべてのグループから抜け、ユーザー情報とログインを消す）。
+  /// 成功したら null、失敗したらエラー文。呼び出し側は null のとき最初の画面に戻す。
+  Future<String?> deleteAccount() async {
+    final b = backend;
+    if (b == null) return null;
+    try {
+      await b.deleteAccount();
+      return null;
+    } catch (_) {
+      return 'アカウントを削除できませんでした。通信を確かめて、もう一度お試しください';
+    }
+  }
+
   Future<String?> _exit(Future<void> Function(GroupBackend b) run, String done) async {
     final b = backend;
     if (b == null || _exiting) return null;
@@ -431,6 +444,7 @@ class AppState extends ChangeNotifier {
   List<WorldPost> _worldPosts = [];
   final Set<String> _hiddenWorld = {};
   Set<String> _blocked = {};
+  bool isBlocked(String uid) => _blocked.contains(uid);
   StreamSubscription<List<WorldPost>>? _worldSub;
   bool _worldHourChosen = false;
 
@@ -940,7 +954,7 @@ class AppState extends ChangeNotifier {
 
   List<({VoiceClip clip, Member? from, DateTime at, String id})> get voicesForMe => [
     for (final v in _voicesToMe)
-      if (now.difference(v.at) < keepVoicesFor)
+      if (now.difference(v.at) < keepVoicesFor && !_blocked.contains(v.from))
         if (clips.where((c) => c.id == v.clipId).firstOrNull case final c?)
           (clip: c, from: members.where((m) => m.id == v.from).firstOrNull, at: v.at, id: v.id),
   ];
@@ -1321,6 +1335,20 @@ class AppState extends ChangeNotifier {
     _blocked = {..._blocked, p.uid};
     notifyListeners();
     await backend?.blockUser(p.uid).catchError((Object _) {});
+  }
+
+  /// グループチャットのメッセージを通報する。
+  Future<void> reportChat(ChatMessage m) async {
+    if (m.from == null) return;
+    await backend?.reportChatMessage(m.id, m.from!).catchError((Object _) {});
+  }
+
+  /// グループチャットのメンバーをブロックする。
+  Future<void> blockChat(ChatMessage m) async {
+    if (m.from == null) return;
+    _blocked = {..._blocked, m.from!};
+    notifyListeners();
+    await backend?.blockUser(m.from!).catchError((Object _) {});
   }
 }
 

@@ -129,6 +129,8 @@ class FakeBackend implements GroupBackend {
   @override
   Future<void> reportWorldPost(int hour, String postId, String postUid) async => calls.add('report $postId $postUid');
   @override
+  Future<void> reportChatMessage(String messageId, String messageFrom) async => calls.add('chatReport $messageId $messageFrom');
+  @override
   Stream<Set<String>> blockedUsers() => blockedCtl.stream;
   @override
   Future<void> blockUser(String uid) async => calls.add('block $uid');
@@ -166,6 +168,9 @@ class FakeBackend implements GroupBackend {
 
   @override
   Future<void> deleteGroup() async => calls.add('delete');
+
+  @override
+  Future<void> deleteAccount() async => calls.add('deleteAccount');
 }
 
 class FakeNativeAlarm extends NativeAlarm {

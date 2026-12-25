@@ -28,7 +28,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final messages = state.chat;
+    final messages = state.chat.where((m) => m.from == null || !state.isBlocked(m.from!)).toList();
 
     void send() {
       state.sendChatText(_controller.text);
@@ -237,7 +237,53 @@ class _Bubble extends StatelessWidget {
       children: [
         SizedBox(width: 32, child: showName ? Avatar(from?.initial ?? '？', icon: from?.icon, size: 32) : null),
         const SizedBox(width: 8),
-        Expanded(child: bubble),
+        Expanded(
+          child: GestureDetector(
+            onLongPressStart: message.from == null ? null : (details) {
+              final pos = details.globalPosition;
+              showMenu<String>(
+                context: context,
+                position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
+                items: const [
+                  PopupMenuItem(value: 'report', child: Text('通報する')),
+                  PopupMenuItem(value: 'block', child: Text('ブロックする')),
+                ],
+              ).then((v) {
+                if (v == null) return;
+                if (v == 'report') {
+                  state.reportChat(message);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('通報しました')),
+                  );
+                } else if (v == 'block') {
+                  showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                      title: Text('${from?.name ?? 'このメンバー'}をブロックしますか？'),
+                      content: const Text('ブロックすると、この人からの通知やトランシーバーの声が届かなくなります。'),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('やめる')),
+                        FilledButton(
+                          style: FilledButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: Colors.white),
+                          onPressed: () => Navigator.of(c).pop(true),
+                          child: const Text('ブロック'),
+                        ),
+                      ],
+                    ),
+                  ).then((ok) {
+                    if (ok == true) {
+                      state.blockChat(message);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('ブロックしました')),
+                      );
+                    }
+                  });
+                }
+              });
+            },
+            child: bubble,
+          ),
+        ),
       ],
     );
   }

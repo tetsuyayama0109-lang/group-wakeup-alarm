@@ -267,6 +267,20 @@ test('個人あてのトランシーバー：送った人と受け取る人だ�
   await assertSucceeds(deleteDoc(doc(db('bob'), 'groups/g1/direct/d1')));
 });
 
+test('グループチャットの通報は自分の名前で送れて、だれも読めない', async () => {
+  const rep = (by) => ({ groupId: 'g1', messageId: 'm1', messageFrom: 'alice', by, createdAt: serverTimestamp() });
+  await assertSucceeds(addDoc(collection(db('bob'), 'chatReports'), rep('bob')));
+  await assertFails(addDoc(collection(db('bob'), 'chatReports'), rep('alice')));
+  await assertFails(getDocs(collection(db('bob'), 'chatReports')));
+});
+
+test('アカウント削除は自分だけができ、他人のは作れない', async () => {
+  await assertSucceeds(setDoc(doc(db('alice'), 'accountDeletions/alice'), { createdAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(db('bob'), 'accountDeletions/alice'), { createdAt: serverTimestamp() }));
+  await assertFails(getDoc(doc(db('alice'), 'accountDeletions/alice')));
+  await assertFails(setDoc(doc(db('alice'), 'accountDeletions/alice'), { createdAt: serverTimestamp(), extra: 'x' }));
+});
+
 test('リアルタイムのトランシーバー：話す人と聞く人だけがつなげる', async () => {
   await createGroup('alice');
   await join('bob');

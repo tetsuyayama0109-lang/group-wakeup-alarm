@@ -89,7 +89,23 @@ class _GroupExitButtonsState extends State<GroupExitButtons> {
             icon: const Icon(Icons.delete_outline, size: 18),
             label: const Text('グループを削除する', style: label),
           ),
+        const SizedBox(height: 20),
+        const Divider(height: 1, color: AppColors.neutralBg),
+        const SizedBox(height: 12),
+        TextButton.icon(
+          style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+          onPressed: _busy ? null : () => _deleteAccount(state),
+          icon: const Icon(Icons.person_off_outlined, size: 18),
+          label: const Text('アカウントを削除する', style: label),
+        ),
       ],
     );
   }
+
+  void _deleteAccount(AppState state) => _run(
+    title: 'アカウントを削除しますか？',
+    body: 'すべてのグループから抜け、あなたのデータ（名前・アイコン・起きた記録・チャットの録音など）はすべて削除されます。この操作は元に戻せません。',
+    action: 'アカウントを削除',
+    run: state.deleteAccount,
+  );
 }

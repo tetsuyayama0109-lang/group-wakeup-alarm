@@ -4,6 +4,7 @@
 const { onDocumentCreated, onDocumentDeleted } = require('firebase-functions/v2/firestore');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { getAuth } = require('firebase-admin/auth');
 const { getMessaging } = require('firebase-admin/messaging');
 const { defineSecret } = require('firebase-functions/params');
 const crypto = require('node:crypto');
@@ -22,6 +23,13 @@ const BUNDLE_ID = 'com.groupwakeup.groupWakeup';
 initializeApp();
 const REGION = 'asia-northeast1';
 
+// 受け取る人が送った人をブロックしているかを確かめる
+async function isBlocked(db, recipientUid, senderUid) {
+  const user = await db.doc(`users/${recipientUid}`).get();
+  const blocked = user.get('blocked') || [];
+  return blocked.includes(senderUid);
+}
+
 // 声が届いた → 受け取る人に通知
 exports.notifyVoice = onDocumentCreated(
   { document: 'groups/{groupId}/voices/{voiceId}', region: REGION },
@@ -30,6 +38,7 @@ exports.notifyVoice = onDocumentCreated(
     if (!v || !v.to || v.to === v.from) return;
     const db = getFirestore();
     const { groupId } = event.params;
+    if (await isBlocked(db, v.to, v.from)) return;
     const [toUser, fromMember] = await Promise.all([
       db.doc(`users/${v.to}`).get(),
       db.doc(`groups/${groupId}/members/${v.from}`).get(),
@@ -65,7 +74,9 @@ exports.notifyMessage = onDocumentCreated(
     const name = fromMember.get('name') || 'メンバー';
     const groupName = group.get('name') || 'グループ';
     const body = m.kind === 'voice' ? '声のメッセージ' : String(m.text || '').slice(0, 100);
-    const others = (group.get('memberIds') || []).filter((uid) => uid !== m.from);
+    const allOthers = (group.get('memberIds') || []).filter((uid) => uid !== m.from);
+    const checks = await Promise.all(allOthers.map(async (uid) => ({ uid, blocked: await isBlocked(db, uid, m.from) })));
+    const others = checks.filter((c) => !c.blocked).map((c) => c.uid);
     await webPush(db, others, { title: `${name}（${groupName}）`, body, tag: `chat-${groupId}` });
     await Promise.all(others.map(async (uid) => {
       const token = (await db.doc(`users/${uid}`).get()).get('fcmToken');
@@ -135,6 +146,46 @@ exports.cleanupMember = onDocumentDeleted(
   },
 );
 
+// アカウント削除のリクエスト → すべてのグループから抜け、ユーザーの情報とせかいの朝クラブの投稿を消す
+exports.cleanupAccount = onDocumentCreated(
+  { document: 'accountDeletions/{uid}', region: REGION, timeoutSeconds: 300, memory: '512MiB' },
+  async (event) => {
+    const { uid } = event.params;
+    const db = getFirestore();
+    const userRef = db.doc(`users/${uid}`);
+    const user = await userRef.get();
+    const groupIds = user.get('groupIds') || [];
+    const currentGroupId = user.get('groupId');
+    if (currentGroupId && !groupIds.includes(currentGroupId)) groupIds.push(currentGroupId);
+    // グループごとに抜ける（cleanupMember が声とアイコンを片づける）
+    for (const gid of groupIds) {
+      const gref = db.doc(`groups/${gid}`);
+      await db.runTransaction(async (tx) => {
+        const g = await tx.get(gref);
+        if (!g.exists) return;
+        const ids = (g.get('memberIds') || []).filter((id) => id !== uid);
+        if (ids.length === 0) {
+          tx.delete(gref);
+        } else {
+          tx.update(gref, { memberIds: ids });
+        }
+        tx.delete(db.doc(`groups/${gid}/members/${uid}`));
+      });
+    }
+    // せかいの朝クラブの投稿を消す
+    for (const h of ['h4', 'h5', 'h6', 'h7', 'h8']) {
+      const posts = await db.collection(`worldRooms/${h}/posts`).where('uid', '==', uid).select().get();
+      await Promise.all(posts.docs.map((d) => d.ref.delete()));
+    }
+    // ユーザー情報を消す
+    await userRef.delete();
+    // ログイン情報を消す（クライアント側で requires-recent-login になっても、ここで確実に消す）
+    try { await getAuth().deleteUser(uid); } catch (_) {}
+    // 片づけのリクエストも消す
+    await db.doc(`accountDeletions/${uid}`).delete();
+  },
+);
+
 // トランシーバーで話した → 同じグループのメンバーのiPhoneで、そのまま声を流す（Push to Talk 通知）
 if (APPLE_READY) exports.notifyTalk = onDocumentCreated(
   { document: 'groups/{groupId}/talks/{talkId}', region: REGION, secrets: [APNS_KEY, APNS_KEY_ID, APNS_TEAM_ID] },
@@ -150,6 +201,7 @@ if (APPLE_READY) exports.notifyTalk = onDocumentCreated(
     const name = fromMember.get('name') || 'メンバー';
     const others = (group.get('memberIds') || []).filter((uid) => uid !== t.from);
     await Promise.all(others.map(async (uid) => {
+      if (await isBlocked(db, uid, t.from)) return;
       const user = await db.doc(`users/${uid}`).get();
       const token = user.get('pttToken');
       if (!token || user.get('pttGroupId') !== groupId) return;
@@ -167,6 +219,7 @@ if (APPLE_READY) exports.notifyDirectTalk = onDocumentCreated(
     if (!t || !t.from || !t.to) return;
     const db = getFirestore();
     const { groupId, talkId } = event.params;
+    if (await isBlocked(db, t.to, t.from)) return;
     const [fromMember, user] = await Promise.all([
       db.doc(`groups/${groupId}/members/${t.from}`).get(),
       db.doc(`users/${t.to}`).get(),
@@ -200,7 +253,9 @@ exports.notifyWebTalk = onDocumentCreated(
       db.doc(`groups/${groupId}/members/${t.from}`).get(),
     ]);
     const name = fromMember.get('name') || 'メンバー';
-    const others = (group.get('memberIds') || []).filter((uid) => uid !== t.from);
+    const allOthers = (group.get('memberIds') || []).filter((uid) => uid !== t.from);
+    const checks = await Promise.all(allOthers.map(async (uid) => ({ uid, blocked: await isBlocked(db, uid, t.from) })));
+    const others = checks.filter((c) => !c.blocked).map((c) => c.uid);
     await webPush(db, others, { title: `${name}さんがトランシーバーで話しました`, body: 'アプリを開くと聞けます', tag: `talk-${groupId}` });
   },
 );
@@ -213,6 +268,7 @@ exports.notifyWebDirect = onDocumentCreated(
     if (!t || !t.from || !t.to) return;
     const db = getFirestore();
     const { groupId } = event.params;
+    if (await isBlocked(db, t.to, t.from)) return;
     const fromMember = await db.doc(`groups/${groupId}/members/${t.from}`).get();
     const name = fromMember.get('name') || 'メンバー';
     await webPush(db, [t.to], { title: `${name}さんから、あなたにだけ声が届きました`, body: 'アプリを開くと聞けます', tag: `direct-${groupId}` });
@@ -227,6 +283,7 @@ exports.notifyWebCall = onDocumentCreated(
     if (!c || c.status !== 'ringing' || !c.to) return;
     const db = getFirestore();
     const { groupId } = event.params;
+    if (await isBlocked(db, c.to, c.from)) return;
     const fromMember = await db.doc(`groups/${groupId}/members/${c.from}`).get();
     const name = fromMember.get('name') || 'メンバー';
     await webPush(db, [c.to], { title: `${name}さんから電話です`, body: '通知を押してアプリを開くと出られます', tag: `call-${groupId}` });
@@ -282,6 +339,7 @@ if (APPLE_READY) exports.ringCall = onDocumentCreated(
     if (!c || c.status !== 'ringing' || !c.to || !c.uuid) return;
     const db = getFirestore();
     const { groupId, callId } = event.params;
+    if (await isBlocked(db, c.to, c.from)) return;
     const [toUser, fromMember] = await Promise.all([
       db.doc(`users/${c.to}`).get(),
       db.doc(`groups/${groupId}/members/${c.from}`).get(),

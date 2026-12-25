@@ -110,8 +110,9 @@ enum ChatKind { text, voice, system }
 
 /// グループチャットの1件。
 class ChatMessage {
-  ChatMessage({required this.kind, required this.text, this.from, this.minute, this.audio});
+  ChatMessage({this.id = '', required this.kind, required this.text, this.from, this.minute, this.audio});
 
+  final String id;
   final ChatKind kind;
   final String text;
 

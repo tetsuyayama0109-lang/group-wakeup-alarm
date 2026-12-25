@@ -93,6 +93,26 @@ service cloud.firestore {
       allow read, update, delete: if false;
     }
 
+    // グループチャットの通報：自分の名前で送れるが、読めるのは運営だけ
+    match /chatReports/{reportId} {
+      allow create: if signedIn()
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.keys().hasOnly(['groupId', 'messageId', 'messageFrom', 'by', 'createdAt'])
+        && request.resource.data.groupId is string
+        && request.resource.data.messageId is string
+        && request.resource.data.messageFrom is string
+        && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if false;
+    }
+
+    // アカウント削除のリクエスト：自分だけが作れる。サーバーの cleanupAccount が処理する
+    match /accountDeletions/{uid} {
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['createdAt'])
+        && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if false;
+    }
+
     match /groups/{groupId} {
       allow read: if isMember(groupId);
 
