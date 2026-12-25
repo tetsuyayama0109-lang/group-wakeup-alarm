@@ -110,8 +110,10 @@ enum ChatKind { text, voice, system }
 
 /// グループチャットの1件。
 class ChatMessage {
-  ChatMessage({required this.kind, required this.text, this.from, this.minute, this.audio});
+  ChatMessage({required this.kind, required this.text, this.id, this.from, this.minute, this.audio});
 
+  /// サーバーでの番号（通報に使う）。デモでは null。
+  final String? id;
   final ChatKind kind;
   final String text;
 
@@ -121,6 +123,18 @@ class ChatMessage {
 
   /// 声のメッセージの録音（WAV）。以前の、録音のない「声」は null。
   final Uint8List? audio;
+}
+
+/// 通報の理由。[name] をサーバーに残す（firestore.rules の一覧と合わせる）。
+enum ReportReason {
+  harassment('いやがらせ・悪口'),
+  sexual('性的な内容'),
+  impersonation('なりすまし'),
+  spam('宣伝・勧誘'),
+  other('そのほか');
+
+  const ReportReason(this.label);
+  final String label;
 }
 
 /// 「せかいの朝クラブ」（同じ時間帯に起きる人のオープンチャット）の投稿。

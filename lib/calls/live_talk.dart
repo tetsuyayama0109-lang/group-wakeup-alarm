@@ -165,6 +165,13 @@ class LiveTalk {
     }
   }
 
+  /// [from] からいま流れている声を止める（ブロックしたとき）。
+  void dropFrom(String from) {
+    for (final e in _in.entries.where((e) => e.value.from == from).toList()) {
+      _endIncoming(e.key, from);
+    }
+  }
+
   void _onIncoming(QuerySnapshot<Map<String, dynamic>> snap) {
     if (!_listening) return;
     final now = DateTime.now();

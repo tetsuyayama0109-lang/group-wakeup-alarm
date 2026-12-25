@@ -319,7 +319,7 @@ class AppState extends ChangeNotifier {
       final c = clips.where((c) => c.id == v.clipId).firstOrNull;
       if (c == null || c.audio == null) continue; // 録音がまだ届いていない。届いたらもう一度ここに来る
       _playedVoices.add(key);
-      if (_blocked.contains(v.from)) continue;
+      if (isBlocked(v.from)) continue;
       // 自動で流さない設定：音は出さず、届いたお知らせだけ出す（ライブラリ・ホームからあとで聞ける）
       if (!playVoices) {
         _incomingVoice.add(v.from);
@@ -427,10 +427,20 @@ class AppState extends ChangeNotifier {
 
   final List<Member> members = [];
   final List<VoiceClip> clips = [];
-  final List<ChatMessage> chat = [];
+  final List<ChatMessage> _allChat = [];
+
+  /// グループのチャット。ブロックした人と、自分が通報したメッセージは出さない。
+  List<ChatMessage> get chat => [
+    for (final m in _allChat)
+      if (!_hiddenChat.contains(m.id) && (m.kind == ChatKind.system || !isBlocked(m.from))) m,
+  ];
+  final Set<String> _hiddenChat = {};
   List<WorldPost> _worldPosts = [];
   final Set<String> _hiddenWorld = {};
-  Set<String> _blocked = {};
+
+  /// ブロックした人（ユーザーIDと、ブロックしたときの名前）。
+  Map<String, String> _blocked = {};
+  bool isBlocked(String? id) => _blocked.containsKey(id);
   StreamSubscription<List<WorldPost>>? _worldSub;
   bool _worldHourChosen = false;
 
@@ -557,6 +567,9 @@ class AppState extends ChangeNotifier {
       if (t.from == memberId || t.to == memberId) t,
   ];
 
+  /// グループのトランシーバーで、いちばん新しい声（ブロックした人の声は出さない）。
+  Talk? get lastTalk => talks.where((t) => !isBlocked(t.from)).lastOrNull;
+
   void _onDirectTalks(List<Talk> t) {
     directTalks = t;
     final native = walkie?.supported ?? false;
@@ -565,7 +578,7 @@ class AppState extends ChangeNotifier {
           _directLoaded &&
           !native &&
           x.from != myId &&
-          !_blocked.contains(x.from) &&
+          !isBlocked(x.from) &&
           !(live?.heardLiveRecently(x.from) ?? false)) {
         final a = x.audio;
         if (a != null && playTalks) _enqueue(a, talk: true);
@@ -586,7 +599,7 @@ class AppState extends ChangeNotifier {
           _talksLoaded &&
           !native &&
           x.from != myId &&
-          !_blocked.contains(x.from) &&
+          !isBlocked(x.from) &&
           !(live?.heardLiveRecently(x.from) ?? false)) {
         final a = x.audio;
         if (a != null && playTalks) _enqueue(a, talk: true);
@@ -604,7 +617,7 @@ class AppState extends ChangeNotifier {
       // 個人あての声は "d:" から始まる
       final talk = t.talkId.startsWith('d:') ? await b.directTalk(t.talkId.substring(2)) : await b.talk(t.talkId);
       final a = talk?.audio;
-      if (a != null && playTalks && !_blocked.contains(talk!.from)) {
+      if (a != null && playTalks && !isBlocked(talk!.from)) {
         await voice.play(a);
         await Future<void>.delayed(Duration(seconds: talk.seconds));
       }
@@ -633,7 +646,10 @@ class AppState extends ChangeNotifier {
     return ok;
   }
 
-  List<String> _targets(String? to) => to == null ? [for (final m in others) m.id] : [to];
+  List<String> _targets(String? to) => to == null ? [
+    for (final m in others)
+      if (!isBlocked(m.id)) m.id,
+  ] : [to];
 
   bool _recording = false;
   Uint8List? _pendingWav;
@@ -744,19 +760,19 @@ class AppState extends ChangeNotifier {
   void _onMessages(List<ChatMessage> remote) {
     // 開いている間に届いた、ほかの人のチャットを数えてお知らせする（最初の読み込みは数えない）
     if (_chatLoaded) {
-      var added = remote.length - chat.length;
-      if (added <= 0 && remote.isNotEmpty && chat.isNotEmpty && !identical(remote.last, chat.last)) {
-        final a = remote.last, b = chat.last;
+      var added = remote.length - _allChat.length;
+      if (added <= 0 && remote.isNotEmpty && _allChat.isNotEmpty && !identical(remote.last, _allChat.last)) {
+        final a = remote.last, b = _allChat.last;
         if (a.text != b.text || a.from != b.from || a.minute != b.minute) added = 1;
       }
       for (final m in remote.skip(remote.length - added.clamp(0, remote.length))) {
-        if (m.kind == ChatKind.system || m.from == null || m.from == myId || _blocked.contains(m.from)) continue;
+        if (m.kind == ChatKind.system || m.from == null || m.from == myId || isBlocked(m.from)) continue;
         unreadChat++;
         _incoming.add(m);
       }
     }
     _chatLoaded = true;
-    chat
+    _allChat
       ..clear()
       ..addAll(remote);
     notifyListeners();
@@ -829,7 +845,7 @@ class AppState extends ChangeNotifier {
       ),
       WorldPost(id: 'w3', uid: 'x3', name: 'Mei', hour: 6, at: t.add(const Duration(minutes: 41)), text: '一緒にがんばろう'),
     ];
-    chat.addAll([
+    _allChat.addAll([
       ChatMessage(kind: ChatKind.text, from: 'saki', text: '明日7時ね、起こしてー', minute: 23 * 60 + 40),
       ChatMessage(kind: ChatKind.text, from: myId, text: 'まかせて', minute: 23 * 60 + 41),
       ChatMessage(kind: ChatKind.system, text: 'ゆうとさんが6:28に起きました（一番乗り）'),
@@ -940,7 +956,7 @@ class AppState extends ChangeNotifier {
 
   List<({VoiceClip clip, Member? from, DateTime at, String id})> get voicesForMe => [
     for (final v in _voicesToMe)
-      if (now.difference(v.at) < keepVoicesFor)
+      if (now.difference(v.at) < keepVoicesFor && !isBlocked(v.from))
         if (clips.where((c) => c.id == v.clipId).firstOrNull case final c?)
           (clip: c, from: members.where((m) => m.id == v.from).firstOrNull, at: v.at, id: v.id),
   ];
@@ -987,7 +1003,7 @@ class AppState extends ChangeNotifier {
       ..wokeMinute = nowMinute;
     final text = '$_meLabelが${formatMinute(nowMinute)}に起きました';
     if (backend == null) {
-      chat.add(ChatMessage(kind: ChatKind.system, text: text));
+      _allChat.add(ChatMessage(kind: ChatKind.system, text: text));
     } else {
       final at = now;
       final planned = me.plannedMinute;
@@ -1202,7 +1218,7 @@ class AppState extends ChangeNotifier {
   /// デモでは手元に足し、同期中はサーバーに送る（届いたものが一覧に反映される）。
   void _addMessage(ChatKind kind, String text, {Uint8List? audio}) {
     if (backend == null) {
-      chat.add(
+      _allChat.add(
         ChatMessage(kind: kind, from: kind == ChatKind.system ? null : myId, text: text, minute: nowMinute, audio: audio),
       );
     } else {
@@ -1221,7 +1237,7 @@ class AppState extends ChangeNotifier {
 
   /// いまの部屋の投稿（ブロックした人・通報したものは出さない）。
   List<WorldPost> get worldPosts => _worldPosts
-      .where((p) => p.hour == worldHour && !_hiddenWorld.contains(p.id) && !_blocked.contains(p.uid))
+      .where((p) => p.hour == worldHour && !_hiddenWorld.contains(p.id) && !isBlocked(p.uid))
       .toList();
 
   bool isMyWorldPost(WorldPost p) => p.uid == myId;
@@ -1316,11 +1332,50 @@ class AppState extends ChangeNotifier {
     await backend?.reportWorldPost(p.hour, p.id, p.uid).catchError((Object _) {});
   }
 
-  /// ブロック。その人の投稿はすべて見えなくなる。
-  Future<void> blockWorld(WorldPost p) async {
-    _blocked = {..._blocked, p.uid};
+  static const _offline = '保存できませんでした。通信を確かめて、もう一度お試しください';
+
+  /// ブロック。その人のチャット・投稿は見えなくなり、声・トランシーバー・電話も届かなくなる。
+  /// 保存できなければ元に戻して、画面に出す一言を返す。
+  Future<String?> block(String id, String name) => _setBlocked(
+    {..._blocked, id: name},
+    (b) => b.blockUser(id, name),
+    then: () => _live?.dropFrom(id),
+  );
+
+  Future<String?> unblock(String id) => _setBlocked({..._blocked}..remove(id), (b) => b.unblockUser(id));
+
+  Future<String?> _setBlocked(
+    Map<String, String> next,
+    Future<void> Function(GroupBackend b) save, {
+    VoidCallback? then,
+  }) async {
+    final before = _blocked;
+    _blocked = next;
+    then?.call();
     notifyListeners();
-    await backend?.blockUser(p.uid).catchError((Object _) {});
+    try {
+      final b = backend;
+      if (b != null) await save(b).timeout(const Duration(seconds: 15));
+      return null;
+    } catch (_) {
+      _blocked = before;
+      notifyListeners();
+      return _offline;
+    }
+  }
+
+  /// グループの人か、その人のメッセージ（[messageId]）を運営に通報する。通報したメッセージは自分には出なくなる。
+  Future<String?> report(String targetId, ReportReason reason, {String? messageId}) async {
+    try {
+      await backend?.reportMember(targetId, reason, messageId: messageId).timeout(const Duration(seconds: 15));
+    } catch (_) {
+      return '通報を送れませんでした。通信を確かめて、もう一度お試しください';
+    }
+    if (messageId != null) {
+      _hiddenChat.add(messageId);
+      notifyListeners();
+    }
+    return null;
   }
 }
 

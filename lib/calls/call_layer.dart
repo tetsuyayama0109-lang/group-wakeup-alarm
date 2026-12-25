@@ -45,6 +45,7 @@ class _CallLayerState extends State<CallLayer> {
     if (CallKitBridge.supported) return;
     final c = _calls?.incoming.value;
     if (c == null || c.id == _shownIncoming || !mounted) return;
+    if (AppScope.of(context).isBlocked(c.peerId)) return;
     _shownIncoming = c.id;
     Navigator.of(context).push(
       MaterialPageRoute<void>(

@@ -173,9 +173,13 @@ abstract class GroupBackend {
   /// 運営に通報する。
   Future<void> reportWorldPost(int hour, String postId, String postUid);
 
-  /// ブロックした人（自分にだけ見えなくなる）。
-  Stream<Set<String>> blockedUsers();
-  Future<void> blockUser(String uid);
+  /// グループの人やチャットを、運営に通報する。
+  Future<void> reportMember(String targetUid, ReportReason reason, {String? messageId});
+
+  /// ブロックした人（ユーザーIDと、ブロックしたときの名前）。その人からの声や電話はサーバーが止める。
+  Stream<Map<String, String>> blockedUsers();
+  Future<void> blockUser(String uid, String name);
+  Future<void> unblockUser(String uid);
 
   /// せかいの朝クラブのルールに同意したか。
   Stream<bool> worldRulesAgreed();
