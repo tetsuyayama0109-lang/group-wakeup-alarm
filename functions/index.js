@@ -148,20 +148,24 @@ exports.cleanupMember = onDocumentDeleted(
 
 // アカウント削除のリクエスト → すべてのグループから抜け、ユーザーの情報とせかいの朝クラブの投稿を消す
 exports.cleanupAccount = onDocumentCreated(
-  { document: 'accountDeletions/{uid}', region: REGION, timeoutSeconds: 300, memory: '512MiB' },
+  { document: 'accountDeletions/{uid}', region: REGION, timeoutSeconds: 300, memory: '512MiB', retry: true },
   async (event) => {
     const { uid } = event.params;
     const db = getFirestore();
+    const delRef = db.doc(`accountDeletions/${uid}`);
+    // 再試行で二重実行されても安全なように、リクエストがまだあるか確かめる
+    if (!(await delRef.get()).exists) return;
     const userRef = db.doc(`users/${uid}`);
     const user = await userRef.get();
-    const groupIds = user.get('groupIds') || [];
-    const currentGroupId = user.get('groupId');
+    const groupIds = user.exists ? (user.get('groupIds') || []) : [];
+    const currentGroupId = user.exists ? user.get('groupId') : null;
     if (currentGroupId && !groupIds.includes(currentGroupId)) groupIds.push(currentGroupId);
     // グループごとに抜ける（cleanupMember が声とアイコンを片づける）
     for (const gid of groupIds) {
       const gref = db.doc(`groups/${gid}`);
+      const memRef = db.doc(`groups/${gid}/members/${uid}`);
       await db.runTransaction(async (tx) => {
-        const g = await tx.get(gref);
+        const [g, mem] = await Promise.all([tx.get(gref), tx.get(memRef)]);
         if (!g.exists) return;
         const ids = (g.get('memberIds') || []).filter((id) => id !== uid);
         if (ids.length === 0) {
@@ -169,7 +173,7 @@ exports.cleanupAccount = onDocumentCreated(
         } else {
           tx.update(gref, { memberIds: ids });
         }
-        tx.delete(db.doc(`groups/${gid}/members/${uid}`));
+        if (mem.exists) tx.delete(memRef);
       });
     }
     // せかいの朝クラブの投稿を消す
@@ -178,11 +182,11 @@ exports.cleanupAccount = onDocumentCreated(
       await Promise.all(posts.docs.map((d) => d.ref.delete()));
     }
     // ユーザー情報を消す
-    await userRef.delete();
+    if (user.exists) await userRef.delete();
     // ログイン情報を消す（クライアント側で requires-recent-login になっても、ここで確実に消す）
     try { await getAuth().deleteUser(uid); } catch (_) {}
-    // 片づけのリクエストも消す
-    await db.doc(`accountDeletions/${uid}`).delete();
+    // 片づけのリクエストを最後に消す（ここまで成功しないと消えないので、途中で失敗しても再試行で最後まで終わる）
+    await delRef.delete();
   },
 );
 
