@@ -476,12 +476,13 @@ class FirestoreBackend implements GroupBackend {
     final auth = FirebaseAuth.instance;
     final user = auth.currentUser;
     if (user == null) return;
-    // サーバー側の片づけを頼む（グループからの退出、投稿の削除など）
+    // サーバー側の片づけを頼む（グループからの退出、投稿の削除など、ログイン情報の削除もサーバーが行う）
     await _db.collection('accountDeletions').doc(uid).set({
       'createdAt': FieldValue.serverTimestamp(),
     });
-    // ログインを消す（Firebaseの認証アカウント）
-    await user.delete();
+    // クライアント側でもログインを消す（最後のログインから時間がたっていると失敗するが、サーバーが消す）
+    try { await user.delete(); } on FirebaseAuthException catch (_) {}
+    await auth.signOut();
   }
 
   /// アラームをまだ一度も決めていなければ、このグループをオンにする（はじめてのグループ・前からの人）。

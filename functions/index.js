@@ -4,6 +4,7 @@
 const { onDocumentCreated, onDocumentDeleted } = require('firebase-functions/v2/firestore');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { getAuth } = require('firebase-admin/auth');
 const { getMessaging } = require('firebase-admin/messaging');
 const { defineSecret } = require('firebase-functions/params');
 const crypto = require('node:crypto');
@@ -178,6 +179,8 @@ exports.cleanupAccount = onDocumentCreated(
     }
     // ユーザー情報を消す
     await userRef.delete();
+    // ログイン情報を消す（クライアント側で requires-recent-login になっても、ここで確実に消す）
+    try { await getAuth().deleteUser(uid); } catch (_) {}
     // 片づけのリクエストも消す
     await db.doc(`accountDeletions/${uid}`).delete();
   },

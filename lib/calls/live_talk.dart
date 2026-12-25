@@ -16,7 +16,7 @@ import 'voice_quality.dart';
 /// 相手が開いていなければつながらないので、そのときは録音で届ける（呼び出し側で送る）。
 /// 接続の情報は Firestore の groups/{g}/live に置く。
 class LiveTalk {
-  LiveTalk(this._db, this.uid, this.groupId) {
+  LiveTalk(this._db, this.uid, this.groupId, {this.isBlocked}) {
     _incomingSub = _live
         .where('to', isEqualTo: uid)
         .where('status', isEqualTo: 'offer')
@@ -27,6 +27,7 @@ class LiveTalk {
   final FirebaseFirestore _db;
   final String uid;
   final String groupId;
+  final bool Function(String uid)? isBlocked;
 
   /// いま、リアルタイムで声を聞かせてくれている人。
   final speaking = ValueNotifier<String?>(null);
@@ -171,8 +172,9 @@ class LiveTalk {
     for (final d in snap.docs) {
       if (_in.containsKey(d.id)) continue;
       final at = (d.data()['createdAt'] as Timestamp?)?.toDate() ?? now;
-      // 古い呼びかけ（20秒より前）には出ない
       if (now.difference(at) > const Duration(seconds: 20)) continue;
+      final from = d.data()['from'] as String?;
+      if (from != null && (isBlocked?.call(from) ?? false)) continue;
       unawaited(_answer(d).catchError((Object _) {}));
     }
   }

@@ -954,7 +954,7 @@ class AppState extends ChangeNotifier {
 
   List<({VoiceClip clip, Member? from, DateTime at, String id})> get voicesForMe => [
     for (final v in _voicesToMe)
-      if (now.difference(v.at) < keepVoicesFor)
+      if (now.difference(v.at) < keepVoicesFor && !_blocked.contains(v.from))
         if (clips.where((c) => c.id == v.clipId).firstOrNull case final c?)
           (clip: c, from: members.where((m) => m.id == v.from).firstOrNull, at: v.at, id: v.id),
   ];

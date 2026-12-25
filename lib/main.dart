@@ -154,9 +154,9 @@ class _LiveAppState extends State<LiveApp> {
         if (identical(_state, state)) _showList(notice);
       },
     );
-    final calls = CallService(FirebaseFirestore.instance, b.uid, b.groupId);
+    final calls = CallService(FirebaseFirestore.instance, b.uid, b.groupId, isBlocked: state.isBlocked);
     state.calls = calls;
-    state.live = LiveTalk(FirebaseFirestore.instance, b.uid, b.groupId);
+    state.live = LiveTalk(FirebaseFirestore.instance, b.uid, b.groupId, isBlocked: state.isBlocked);
     _callKit = CallKitBridge(calls, (uid) => state.members.where((m) => m.id == uid).firstOrNull?.name ?? 'メンバー')
       ..start();
     return state;
