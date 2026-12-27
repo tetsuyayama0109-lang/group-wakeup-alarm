@@ -119,6 +119,8 @@ npm run test:functions                # アカウント削除のテスト（test
    - **Apple Developer は登録済み。** 登録を求めない。
    - Appleの鍵が要る関数（`notifyTalk` / `notifyDirectTalk` / `ringCall`）は `APPLE_READY=1` のときだけ公開。登録後に、ワークフローへ `APPLE_READY=1` と Secret Manager の鍵（`APNS_*`）を足す。
    - Appleでログイン（`lib/auth/apple_auth.dart`）のボタンは、`AppleAuth.ready` を true にするまで本番に出ない（お試しURLにだけ出る）。Apple Developer と Firebase の設定が終わってから true にする。
+     iPhoneアプリには出る（Services ID が要らないため）。ただし Firebase の Authentication で Apple をオンにするまで、押してもログインできない。
+   - iPhoneの Googleログインには、`Info.plist` の `CFBundleURLSchemes`（`app-` ＋ FirebaseのiOSアプリID）が要る。無いと、押した瞬間にアプリが落ちる。
    - 配布は TestFlight。GitHubのMacが割り当てられず進まなかったため、Codemagic（`codemagic.yaml`）で行う。先に画面で用意するものは、そのファイルの先頭に書いてある。
    - Appleでログインを出すときは、`deleteAccount` で Apple 側のつながりも取り消す（Appleの決まり）。
 2. Android：端末のアラーム（`setAlarmClock`）・全画面通知・止めるまで鳴る音は作ってある（`android/app/src/main/kotlin`）。実機ではまだ確かめていない。
