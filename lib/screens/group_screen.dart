@@ -13,6 +13,7 @@ import '../widgets/common.dart';
 import '../widgets/feedback_sheet.dart';
 import '../widgets/group_exit.dart';
 import '../widgets/icon_sheet.dart';
+import '../widgets/safety.dart';
 import '../widgets/talk_button.dart';
 import 'alarm_screen.dart';
 import 'direct_walkie.dart';
@@ -61,7 +62,7 @@ class GroupScreen extends StatelessWidget {
         else
           _MemberCard(
             member: m,
-            onVoice: () => open(RecordScreen(memberId: m.id)),
+            onVoice: state.isBlocked(m.id) ? null : () => open(RecordScreen(memberId: m.id)),
             onCall: () => showDirectWalkie(context, m),
           ),
         const SizedBox(height: 8),
@@ -312,7 +313,9 @@ class _MemberCard extends StatelessWidget {
                         fontWeight: _late ? FontWeight.w700 : FontWeight.w400,
                       ),
                     ),
-                    if (heard != null)
+                    if (state.isBlocked(member.id))
+                      const Text('ブロック中', style: TextStyle(color: AppColors.danger, fontSize: 12))
+                    else if (heard != null)
                       Text(
                         heard ? 'あなたの声を聞きました' : 'あなたの声はまだ聞いていません',
                         style: TextStyle(color: heard ? AppColors.accent : AppColors.muted, fontSize: 12),
@@ -324,6 +327,7 @@ class _MemberCard extends StatelessWidget {
                 FilledButton(onPressed: onWake, child: const Text('起きた！'))
               else if (awake)
                 const Icon(Icons.check_circle, color: AppColors.accent, size: 24, semanticLabel: '起きた'),
+              if (member.id != state.myId) SafetyMenu(userId: member.id, name: member.name),
             ],
           ),
           // ほかのメンバーには、いつでも声を送れる・その人だけにトランシーバーで話せる（寝坊中の人は目立たせる）
@@ -676,7 +680,7 @@ class _WalkieCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final last = state.talks.lastOrNull;
+    final last = state.lastTalk;
     return AppCard(
       padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
       child: Row(

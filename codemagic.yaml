@@ -1,0 +1,37 @@
+# Codemagic で iPhone アプリをビルドして、TestFlight に送る。Codemagic の画面から手動で動かす。
+#
+# 先に Codemagic の画面で用意しておくもの（鍵はこのファイルに書かない）：
+#   1. App Store Connect の API キー。名前は下の integrations と同じ「WAKE」にする
+#   2. 配布用の証明書（Code signing identities → iOS certificates → Generate certificate）
+#   3. com.groupwakeup.groupWakeup の App Store 用プロファイル（Code signing identities → iOS provisioning profiles）
+workflows:
+  ios-testflight:
+    name: TestFlight へ送る
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: WAKE
+    environment:
+      flutter: 3.50.3
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.groupwakeup.groupWakeup
+    scripts:
+      - name: パッケージを取得
+        script: flutter pub get
+      - name: 署名の設定をプロジェクトに入れる
+        script: xcode-project use-profiles
+      - name: ビルド（署名つき）
+        script: |
+          flutter build ipa --release \
+            --build-name=1.0.0 \
+            --build-number="$PROJECT_BUILD_NUMBER" \
+            --export-options-plist="$HOME/export_options.plist"
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false

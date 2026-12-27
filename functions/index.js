@@ -3,7 +3,7 @@
 // 公開には Firebase の従量課金プラン（Blaze）と、Apple の通知用の鍵（APNs）の登録が必要。
 const { onDocumentCreated, onDocumentDeleted } = require('firebase-functions/v2/firestore');
 const { initializeApp } = require('firebase-admin/app');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { FieldPath, FieldValue, getFirestore } = require('firebase-admin/firestore');
 const { getAuth } = require('firebase-admin/auth');
 const { getMessaging } = require('firebase-admin/messaging');
 const { defineSecret } = require('firebase-functions/params');
@@ -23,13 +23,6 @@ const BUNDLE_ID = 'com.groupwakeup.groupWakeup';
 initializeApp();
 const REGION = 'asia-northeast1';
 
-// 受け取る人が送った人をブロックしているかを確かめる
-async function isBlocked(db, recipientUid, senderUid) {
-  const user = await db.doc(`users/${recipientUid}`).get();
-  const blocked = user.get('blocked') || [];
-  return blocked.includes(senderUid);
-}
-
 // 声が届いた → 受け取る人に通知
 exports.notifyVoice = onDocumentCreated(
   { document: 'groups/{groupId}/voices/{voiceId}', region: REGION },
@@ -38,15 +31,14 @@ exports.notifyVoice = onDocumentCreated(
     if (!v || !v.to || v.to === v.from) return;
     const db = getFirestore();
     const { groupId } = event.params;
-    if (await isBlocked(db, v.to, v.from)) return;
     const [toUser, fromMember] = await Promise.all([
       db.doc(`users/${v.to}`).get(),
       db.doc(`groups/${groupId}/members/${v.from}`).get(),
     ]);
     const name = fromMember.get('name') || 'メンバー';
-    await webPush(db, [v.to], { title: `${name}さんから声が届きました`, body: 'アプリを開くと聞けます', tag: `voice-${groupId}` });
+    await webPush(db, v.from, [v.to], { title: `${name}さんから声が届きました`, body: 'アプリを開くと聞けます', tag: `voice-${groupId}` });
     const token = toUser.get('fcmToken');
-    if (!token) return;
+    if (!token || hasBlocked(toUser, v.from)) return;
     await sendSafely(db, v.to, {
       token,
       notification: { title: `${name}さんから声が届きました`, body: 'アプリを開くと聞けます' },
@@ -74,13 +66,12 @@ exports.notifyMessage = onDocumentCreated(
     const name = fromMember.get('name') || 'メンバー';
     const groupName = group.get('name') || 'グループ';
     const body = m.kind === 'voice' ? '声のメッセージ' : String(m.text || '').slice(0, 100);
-    const allOthers = (group.get('memberIds') || []).filter((uid) => uid !== m.from);
-    const checks = await Promise.all(allOthers.map(async (uid) => ({ uid, blocked: await isBlocked(db, uid, m.from) })));
-    const others = checks.filter((c) => !c.blocked).map((c) => c.uid);
-    await webPush(db, others, { title: `${name}（${groupName}）`, body, tag: `chat-${groupId}` });
+    const others = (group.get('memberIds') || []).filter((uid) => uid !== m.from);
+    await webPush(db, m.from, others, { title: `${name}（${groupName}）`, body, tag: `chat-${groupId}` });
     await Promise.all(others.map(async (uid) => {
-      const token = (await db.doc(`users/${uid}`).get()).get('fcmToken');
-      if (!token) return;
+      const user = await db.doc(`users/${uid}`).get();
+      const token = user.get('fcmToken');
+      if (!token || hasBlocked(user, m.from)) return;
       await sendSafely(db, uid, {
         token,
         notification: { title: `${name}（${groupName}）`, body },
@@ -146,49 +137,96 @@ exports.cleanupMember = onDocumentDeleted(
   },
 );
 
-// アカウント削除のリクエスト → すべてのグループから抜け、ユーザーの情報とせかいの朝クラブの投稿を消す
-exports.cleanupAccount = onDocumentCreated(
-  { document: 'accountDeletions/{uid}', region: REGION, timeoutSeconds: 300, memory: '512MiB', retry: true },
+// アカウントの削除の申し込み → その人のデータを全部消し、最後にログインの登録も消す。
+// 途中で失敗したら自動でやり直すので、何度動いても同じ結果になるように書く
+exports.deleteAccount = onDocumentCreated(
+  { document: 'deletionRequests/{uid}', region: REGION, timeoutSeconds: 540, memory: '512MiB', retry: true },
   async (event) => {
-    const { uid } = event.params;
     const db = getFirestore();
-    const delRef = db.doc(`accountDeletions/${uid}`);
-    // 再試行で二重実行されても安全なように、リクエストがまだあるか確かめる
-    if (!(await delRef.get()).exists) return;
-    const userRef = db.doc(`users/${uid}`);
-    const user = await userRef.get();
-    const groupIds = user.exists ? (user.get('groupIds') || []) : [];
-    const currentGroupId = user.exists ? user.get('groupId') : null;
-    if (currentGroupId && !groupIds.includes(currentGroupId)) groupIds.push(currentGroupId);
-    // グループごとに抜ける（cleanupMember が声とアイコンを片づける）
-    for (const gid of groupIds) {
-      const gref = db.doc(`groups/${gid}`);
-      const memRef = db.doc(`groups/${gid}/members/${uid}`);
-      await db.runTransaction(async (tx) => {
-        const [g, mem] = await Promise.all([tx.get(gref), tx.get(memRef)]);
-        if (!g.exists) return;
-        const ids = (g.get('memberIds') || []).filter((id) => id !== uid);
-        if (ids.length === 0) {
-          tx.delete(gref);
-        } else {
-          tx.update(gref, { memberIds: ids });
-        }
-        if (mem.exists) tx.delete(memRef);
-      });
+    const { uid } = event.params;
+    // 消している間に、ほかの端末から新しく書き込まれないように、先にログインを止める
+    await ignoreMissingUser(getAuth().updateUser(uid, { disabled: true }));
+    await ignoreMissingUser(getAuth().revokeRefreshTokens(uid));
+
+    const user = await db.doc(`users/${uid}`).get();
+    const joined = await db.collection('groups').where('memberIds', 'array-contains', uid).select().get();
+    // 前に抜けたグループにも、チャットや録音が残っている
+    const leftGroups = [user.get('leftGroupIds') || []].flat().filter((id) => /^[\w-]+$/.test(id));
+    const groupIds = new Set([...joined.docs.map((d) => d.id), ...leftGroups]);
+    for (const groupId of groupIds) await eraseFromGroup(db, groupId, uid);
+
+    const rooms = ['h4', 'h5', 'h6', 'h7', 'h8'];
+    await eraseAll(db, rooms.map((room) => db.collection(`worldRooms/${room}/posts`).where('uid', '==', uid)));
+    await eraseAll(db, [db.collection('feedback').where('from', '==', uid)]);
+    // この人が送った通報は、通報された側への対応のために残し、だれが送ったかだけ消す
+    for (const name of ['reports', 'worldReports']) {
+      const sent = await db.collection(name).where('by', '==', uid).select().get();
+      await Promise.all(sent.docs.map((d) => d.ref.update({ by: null })));
     }
-    // せかいの朝クラブの投稿を消す
-    for (const h of ['h4', 'h5', 'h6', 'h7', 'h8']) {
-      const posts = await db.collection(`worldRooms/${h}/posts`).where('uid', '==', uid).select().get();
-      await Promise.all(posts.docs.map((d) => d.ref.delete()));
-    }
-    // ユーザー情報を消す
-    if (user.exists) await userRef.delete();
-    // ログイン情報を消す（クライアント側で requires-recent-login になっても、ここで確実に消す）
-    try { await getAuth().deleteUser(uid); } catch (_) {}
-    // 片づけのリクエストを最後に消す（ここまで成功しないと消えないので、途中で失敗しても再試行で最後まで終わる）
-    await delRef.delete();
+    // この人をブロックしていた人の一覧からも外す
+    const blockers = await db.collection('users').where('blocked', 'array-contains', uid).select().get();
+    await Promise.all(
+      blockers.docs.map((d) =>
+        d.ref.update(new FieldPath('blocked'), FieldValue.arrayRemove(uid), new FieldPath('blockedNames', uid), FieldValue.delete()),
+      ),
+    );
+    await db.doc(`users/${uid}`).delete();
+    await ignoreMissingUser(getAuth().deleteUser(uid));
+    await db.doc(`deletionRequests/${uid}`).delete();
   },
 );
+
+// グループから外し、その人が書いたもの・録ったもの・記録を消す。最後の1人ならグループごと消す
+async function eraseFromGroup(db, groupId, uid) {
+  const gref = db.doc(`groups/${groupId}`);
+  const alive = await db.runTransaction(async (tx) => {
+    const group = await tx.get(gref);
+    if (!group.exists) return false;
+    const members = group.get('memberIds') || [];
+    const rest = members.filter((id) => id !== uid);
+    if (members.includes(uid) && rest.length === 0) {
+      tx.delete(gref); // 中身は cleanupGroup が消す
+      return false;
+    }
+    const member = await tx.get(gref.collection('members').doc(uid));
+    const clipId = group.get('groupClipId');
+    const clip = clipId && !clipId.startsWith('builtin:') ? await tx.get(gref.collection('clips').doc(clipId)) : null;
+    const update = { memberIds: rest };
+    if (clip && clip.get('ownerId') === uid) update.groupClipId = 'builtin:beep';
+    if (member.exists && group.get('groupWakeBy') === member.get('name')) update.groupWakeBy = '';
+    tx.update(gref, update);
+    return true;
+  });
+  if (!alive) return;
+  const by = (name, field) => gref.collection(name).where(field, '==', uid);
+  await eraseAll(db, [
+    by('messages', 'from'),
+    by('clips', 'ownerId'),
+    by('wakes', 'uid'),
+    by('talks', 'from'),
+    ...['voices', 'direct', 'calls', 'live'].flatMap((name) => [by(name, 'from'), by(name, 'to')]),
+  ]);
+  await gref.collection('icons').doc(uid).delete();
+  await gref.collection('members').doc(uid).delete();
+}
+
+// 条件に合うものを、その下にあるもの（電話の接続情報など）ごと消す。録音の中身は読み込まない
+async function eraseAll(db, queries) {
+  for (const q of queries) {
+    const snap = await q.select().get();
+    for (let i = 0; i < snap.docs.length; i += 50) {
+      await Promise.all(snap.docs.slice(i, i + 50).map((d) => db.recursiveDelete(d.ref)));
+    }
+  }
+}
+
+async function ignoreMissingUser(promise) {
+  try {
+    await promise;
+  } catch (e) {
+    if (!e || e.code !== 'auth/user-not-found') throw e;
+  }
+}
 
 // トランシーバーで話した → 同じグループのメンバーのiPhoneで、そのまま声を流す（Push to Talk 通知）
 if (APPLE_READY) exports.notifyTalk = onDocumentCreated(
@@ -205,10 +243,9 @@ if (APPLE_READY) exports.notifyTalk = onDocumentCreated(
     const name = fromMember.get('name') || 'メンバー';
     const others = (group.get('memberIds') || []).filter((uid) => uid !== t.from);
     await Promise.all(others.map(async (uid) => {
-      if (await isBlocked(db, uid, t.from)) return;
       const user = await db.doc(`users/${uid}`).get();
       const token = user.get('pttToken');
-      if (!token || user.get('pttGroupId') !== groupId) return;
+      if (!token || user.get('pttGroupId') !== groupId || hasBlocked(user, t.from)) return;
       const status = await sendApns(token, `${BUNDLE_ID}.voip-ptt`, 'pushtotalk', { activeSpeaker: name, groupId, talkId });
       if (status === 410 || status === 400) await db.doc(`users/${uid}`).update({ pttToken: null });
     }));
@@ -223,14 +260,13 @@ if (APPLE_READY) exports.notifyDirectTalk = onDocumentCreated(
     if (!t || !t.from || !t.to) return;
     const db = getFirestore();
     const { groupId, talkId } = event.params;
-    if (await isBlocked(db, t.to, t.from)) return;
     const [fromMember, user] = await Promise.all([
       db.doc(`groups/${groupId}/members/${t.from}`).get(),
       db.doc(`users/${t.to}`).get(),
     ]);
     const name = fromMember.get('name') || 'メンバー';
     const token = user.get('pttToken');
-    if (!token || user.get('pttGroupId') !== groupId) return;
+    if (!token || user.get('pttGroupId') !== groupId || hasBlocked(user, t.from)) return;
     // アプリ側は "d:" で始まるものを個人あてとして読み込む
     const status = await sendApns(token, `${BUNDLE_ID}.voip-ptt`, 'pushtotalk', {
       activeSpeaker: `${name}（あなたにだけ）`,
@@ -257,10 +293,8 @@ exports.notifyWebTalk = onDocumentCreated(
       db.doc(`groups/${groupId}/members/${t.from}`).get(),
     ]);
     const name = fromMember.get('name') || 'メンバー';
-    const allOthers = (group.get('memberIds') || []).filter((uid) => uid !== t.from);
-    const checks = await Promise.all(allOthers.map(async (uid) => ({ uid, blocked: await isBlocked(db, uid, t.from) })));
-    const others = checks.filter((c) => !c.blocked).map((c) => c.uid);
-    await webPush(db, others, { title: `${name}さんがトランシーバーで話しました`, body: 'アプリを開くと聞けます', tag: `talk-${groupId}` });
+    const others = (group.get('memberIds') || []).filter((uid) => uid !== t.from);
+    await webPush(db, t.from, others, { title: `${name}さんがトランシーバーで話しました`, body: 'アプリを開くと聞けます', tag: `talk-${groupId}` });
   },
 );
 
@@ -272,10 +306,9 @@ exports.notifyWebDirect = onDocumentCreated(
     if (!t || !t.from || !t.to) return;
     const db = getFirestore();
     const { groupId } = event.params;
-    if (await isBlocked(db, t.to, t.from)) return;
     const fromMember = await db.doc(`groups/${groupId}/members/${t.from}`).get();
     const name = fromMember.get('name') || 'メンバー';
-    await webPush(db, [t.to], { title: `${name}さんから、あなたにだけ声が届きました`, body: 'アプリを開くと聞けます', tag: `direct-${groupId}` });
+    await webPush(db, t.from, [t.to], { title: `${name}さんから、あなたにだけ声が届きました`, body: 'アプリを開くと聞けます', tag: `direct-${groupId}` });
   },
 );
 
@@ -287,17 +320,22 @@ exports.notifyWebCall = onDocumentCreated(
     if (!c || c.status !== 'ringing' || !c.to) return;
     const db = getFirestore();
     const { groupId } = event.params;
-    if (await isBlocked(db, c.to, c.from)) return;
     const fromMember = await db.doc(`groups/${groupId}/members/${c.from}`).get();
     const name = fromMember.get('name') || 'メンバー';
-    await webPush(db, [c.to], { title: `${name}さんから電話です`, body: '通知を押してアプリを開くと出られます', tag: `call-${groupId}` });
+    await webPush(db, c.from, [c.to], { title: `${name}さんから電話です`, body: '通知を押してアプリを開くと出られます', tag: `call-${groupId}` });
   },
 );
 
-// users/{uid}.webTokens（Web版の通知の届け先）に通知を送る。届かなくなった届け先は消す
-async function webPush(db, uids, { title, body, tag }) {
+// user（users/{uid} の中身）が from をブロックしているか。ブロックした人からの通知は送らない
+function hasBlocked(user, from) {
+  return (user.get('blocked') || []).includes(from);
+}
+
+// users/{uid}.webTokens（Web版の通知の届け先）に、from からの通知を送る。届かなくなった届け先は消す
+async function webPush(db, from, uids, { title, body, tag }) {
   await Promise.all(uids.map(async (uid) => {
     const user = await db.doc(`users/${uid}`).get();
+    if (hasBlocked(user, from)) return;
     const tokens = (user.get('webTokens') || []).filter((t) => typeof t === 'string');
     if (tokens.length === 0) return;
     const res = await getMessaging().sendEachForMulticast({
@@ -343,13 +381,12 @@ if (APPLE_READY) exports.ringCall = onDocumentCreated(
     if (!c || c.status !== 'ringing' || !c.to || !c.uuid) return;
     const db = getFirestore();
     const { groupId, callId } = event.params;
-    if (await isBlocked(db, c.to, c.from)) return;
     const [toUser, fromMember] = await Promise.all([
       db.doc(`users/${c.to}`).get(),
       db.doc(`groups/${groupId}/members/${c.from}`).get(),
     ]);
     const voipToken = toUser.get('voipToken');
-    if (!voipToken) return;
+    if (!voipToken || hasBlocked(toUser, c.from)) return;
     const name = fromMember.get('name') || 'メンバー';
     const status = await sendApns(voipToken, `${BUNDLE_ID}.voip`, 'voip', { id: c.uuid, nameCaller: name, callId, groupId, from: c.from });
     if (status === 410 || status === 400) await db.doc(`users/${c.to}`).update({ voipToken: null });

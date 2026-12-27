@@ -5,6 +5,7 @@ import '../state/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/recorder.dart';
+import '../widgets/safety.dart';
 
 /// グループチャット。
 class ChatScreen extends StatefulWidget {
@@ -226,6 +227,17 @@ class _Bubble extends StatelessWidget {
             ),
             const SizedBox(width: 6),
             Text(time, style: const TextStyle(fontSize: 10, color: AppColors.muted)),
+            if (!mine && message.from != null)
+              SizedBox(
+                width: 36,
+                height: 36,
+                child: SafetyMenu(
+                  userId: message.from!,
+                  name: from?.name ?? '退出したメンバー',
+                  messageId: message.id,
+                  size: 18,
+                ),
+              ),
           ],
         ),
       ],

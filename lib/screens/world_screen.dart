@@ -233,8 +233,10 @@ class _PostTile extends StatelessWidget {
                   await state.reportWorld(post);
                   if (context.mounted) showToast(context, '通報しました。この投稿はもう表示されません');
                 case 'block':
-                  await state.blockWorld(post);
-                  if (context.mounted) showToast(context, '${post.name}さんをブロックしました。今後この人の投稿は表示されません');
+                  final error = await state.block(post.uid, post.name);
+                  if (context.mounted) {
+                    showToast(context, error ?? '${post.name}さんをブロックしました。今後この人の投稿は表示されません');
+                  }
               }
             },
             itemBuilder: (_) => mine
