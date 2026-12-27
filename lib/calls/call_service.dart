@@ -39,7 +39,7 @@ String newCallUuid() {
 /// かける：[start] → 相手の端末が鳴る（iPhoneはロック中でも着信画面、Web版は開いている画面）
 /// 受ける：[incoming] に入る → [answer] または [decline]
 class CallService {
-  CallService(this._db, this.uid, this.groupId) {
+  CallService(this._db, this.uid, this.groupId, {this.isBlocked}) {
     _incomingSub = _calls
         .where('to', isEqualTo: uid)
         .where('status', isEqualTo: 'ringing')
@@ -50,6 +50,7 @@ class CallService {
   final FirebaseFirestore _db;
   final String uid;
   final String groupId;
+  final bool Function(String uid)? isBlocked;
 
   /// 自分あての呼び出し（まだ出ていないもの）。
   final incoming = ValueNotifier<CallInfo?>(null);
@@ -78,9 +79,11 @@ class CallService {
       // 1分より前の呼び出しは、もう鳴らさない
       if (now.difference(at) > const Duration(minutes: 1)) continue;
       if (current.value?.id == d.id) continue;
+      final from = d['from'] as String;
+      if (isBlocked?.call(from) ?? false) continue;
       incoming.value = CallInfo(
         id: d.id,
-        peerId: d['from'] as String,
+        peerId: from,
         outgoing: false,
         uuid: d.data()['uuid'] as String? ?? '',
       );
