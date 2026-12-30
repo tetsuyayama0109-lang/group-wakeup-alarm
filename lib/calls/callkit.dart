@@ -7,6 +7,16 @@ import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 
 import 'call_service.dart';
 
+/// 着信の行き先。サーバーの VoIP 通知に入っている、どのグループのどの電話か。
+typedef CallTarget = ({String groupId, String callId});
+
+/// 着信に付いている情報から行き先を読む。開いているグループの中で出した着信には groupId が無いので null。
+CallTarget? callTargetOf(Map<String, dynamic>? extra) {
+  final groupId = extra?['groupId'], callId = extra?['callId'];
+  if (groupId is! String || groupId.isEmpty || callId is! String || callId.isEmpty) return null;
+  return (groupId: groupId, callId: callId);
+}
+
 /// iPhoneの標準の着信画面（CallKit）とつなぐ。ロック中でも普通の電話のように鳴る。
 ///
 /// アプリを閉じているときは、サーバー（functions/）から届く VoIP 通知で iPhone が着信画面を出す。
@@ -21,9 +31,30 @@ class CallKitBridge {
 
   static bool get supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
+  /// 着信画面の操作。受け口は1つしか使えない（2つ作ると先のほうに届かなくなる）ので、みんなでこれを聞く。
+  static final events = FlutterCallkitIncoming.onEvent;
+
+  /// アプリが閉じている間に「応答」した電話。
+  static Future<CallKitParams?> accepted() async =>
+      (await FlutterCallkitIncoming.activeCalls()).where((p) => p.isAccepted).firstOrNull;
+
+  /// 電話に出る。もう切れていたり、出られなかったりしたら、iPhoneの通話画面を閉じる。
+  static Future<void> answer(CallService service, String callId, String uuid) async {
+    try {
+      await service.answer(callId);
+    } catch (_) {
+      await service.hangUp();
+    }
+    if (service.current.value?.id == callId) {
+      await FlutterCallkitIncoming.setCallConnected(uuid);
+    } else {
+      await FlutterCallkitIncoming.endCall(uuid);
+    }
+  }
+
   Future<void> start() async {
     if (!supported) return;
-    _events = FlutterCallkitIncoming.onEvent.listen(_onEvent);
+    _events = events.listen(_onEvent);
     _service.incoming.addListener(_onIncoming);
     _service.current.addListener(_onCurrent);
     await _saveVoipToken();
@@ -43,19 +74,19 @@ class CallKitBridge {
 
   String? _callIdOf(CallKitParams p) => p.extra?['callId'] as String?;
 
+  /// このグループの電話か。ほかのグループの電話は、アプリの外枠（main.dart）が受ける。
+  bool _isMine(CallKitParams p) => (callTargetOf(p.extra)?.groupId ?? _service.groupId) == _service.groupId;
+
   Future<void> _onEvent(CallEvent? e) async {
     switch (e) {
       case CallEventActionDidUpdateDevicePushTokenVoip():
         await _saveVoipToken();
       case CallEventActionCallAccept(:final callKitParams):
         final id = _callIdOf(callKitParams);
-        if (id != null) {
-          await _service.answer(id);
-          await FlutterCallkitIncoming.setCallConnected(callKitParams.id);
-        }
+        if (id != null && _isMine(callKitParams)) await answer(_service, id, callKitParams.id);
       case CallEventActionCallDecline(:final callKitParams):
         final id = _callIdOf(callKitParams);
-        if (id != null) await _service.decline(id);
+        if (id != null && _isMine(callKitParams)) await _service.decline(id);
       case CallEventActionCallEnded():
         await _service.hangUp();
       default:

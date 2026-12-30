@@ -8,13 +8,16 @@ const { getAuth } = require('firebase-admin/auth');
 const { getMessaging } = require('firebase-admin/messaging');
 const { defineSecret } = require('firebase-functions/params');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
 const http2 = require('node:http2');
+const path = require('node:path');
 
 // Apple の通知用の鍵（APNs の .p8）。Apple Developer 登録後に `firebase functions:secrets:set` で入れる
 // Apple の鍵が入るまでは、鍵が必要な関数（iPhoneアプリ用）は公開せず、鍵の宣言もしない
 // （宣言があるだけで、公開ツールが鍵の保管場所を確認しに行って止まるため）。
-// Apple Developer 登録後、公開の仕組みで APPLE_READY=1 を付けると公開される。
-const APPLE_READY = process.env.APPLE_READY === '1';
+// 公開の仕組み（deploy-functions.yml）が、鍵を入れたあとに functions/apple-ready という空のファイルを置くと公開される。
+// 環境変数では、公開ツールの中にも、動いているサーバーにも伝わらないため、ファイルで伝える。
+const APPLE_READY = fs.existsSync(path.join(__dirname, 'apple-ready'));
 const APNS_KEY = APPLE_READY ? defineSecret('APNS_KEY') : null;
 const APNS_KEY_ID = APPLE_READY ? defineSecret('APNS_KEY_ID') : null;
 const APNS_TEAM_ID = APPLE_READY ? defineSecret('APNS_TEAM_ID') : null;
@@ -410,8 +413,13 @@ function sendApns(token, topic, pushType, payload) {
     });
     let status = 0;
     req.on('response', (h) => { status = h[':status']; });
-    req.on('data', () => {});
-    req.on('end', () => { client.close(); resolve(status); });
+    let reason = '';
+    req.on('data', (d) => { reason += d; });
+    req.on('end', () => {
+      client.close();
+      if (status !== 200) console.error(`APNs（${pushType}）に断られました`, status, reason);
+      resolve(status);
+    });
     req.on('error', (e) => { client.close(); reject(e); });
     req.end(JSON.stringify({ aps: {}, ...payload }));
   });

@@ -117,7 +117,7 @@ npm run test:functions                # アカウント削除のテスト（test
 
 1. **本物のiPhoneアプリ**（持ち主の希望）：画面が消えていてもマナーモードでも鳴るアラーム（AlarmKit, iOS 26+）、ロック中に声が届く、本物の電話の着信（CallKit + PushKit）。
    - **Apple Developer は登録済み。** 登録を求めない。
-   - Appleの鍵が要る関数（`notifyTalk` / `notifyDirectTalk` / `ringCall`）は `APPLE_READY=1` のときだけ公開。登録後に、ワークフローへ `APPLE_READY=1` と Secret Manager の鍵（`APNS_*`）を足す。
+   - Appleの鍵が要る関数（`notifyTalk` / `notifyDirectTalk` / `ringCall`）は、鍵があるときだけ公開。GitHub の Secrets に `APNS_KEY`（.p8 の中身）と `APNS_KEY_ID` を入れて「通知の仕組みを公開」を動かすと、鍵を Secret Manager に入れて公開する。鍵は Apple Developer の Keys で「Apple Push Notifications service (APNs)」を付けて作る（App Store Connect の API キーとは別のもの）。
    - Appleでログイン（`lib/auth/apple_auth.dart`）のボタンは、`AppleAuth.ready` を true にするまで本番に出ない（お試しURLにだけ出る）。Apple Developer と Firebase の設定が終わってから true にする。
      iPhoneアプリには出る（Services ID が要らないため）。ただし Firebase の Authentication で Apple をオンにするまで、押してもログインできない。
    - iPhoneの Googleログインには、`Info.plist` の `CFBundleURLSchemes`（`app-` ＋ FirebaseのiOSアプリID）が要る。無いと、押した瞬間にアプリが落ちる。

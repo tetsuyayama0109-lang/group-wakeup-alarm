@@ -31,6 +31,8 @@ class _CallLayerState extends State<CallLayer> {
     _calls = calls;
     calls?.incoming.addListener(_onIncoming);
     calls?.current.addListener(_onCurrent);
+    // アプリを閉じている間に電話に出たときは、画面ができる前に通話が始まっている
+    if (calls?.current.value != null) WidgetsBinding.instance.addPostFrameCallback((_) => _onCurrent());
   }
 
   @override
