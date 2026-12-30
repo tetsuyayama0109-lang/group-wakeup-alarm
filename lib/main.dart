@@ -10,6 +10,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_callkit_incoming/entities/entities.dart';
+import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'calls/call_service.dart';
@@ -87,6 +89,7 @@ class _LiveAppState extends State<LiveApp> {
   AppState? _state;
   Object? _error;
   StreamSubscription<bool>? _network;
+  StreamSubscription<CallEvent?>? _callEvents;
 
   @override
   void initState() {
@@ -97,6 +100,7 @@ class _LiveAppState extends State<LiveApp> {
     });
     GoogleAuth.accountChanged.addListener(_onAccountChanged);
     AppleAuth.accountChanged.addListener(_onAccountChanged);
+    if (CallKitBridge.supported) _callEvents = CallKitBridge.events.listen(_onCallEvent);
     _restore();
   }
 
@@ -131,6 +135,10 @@ class _LiveAppState extends State<LiveApp> {
       });
       Push.register(r.uid);
       Push.refreshWeb(r.uid);
+      if (CallKitBridge.supported) {
+        final call = await CallKitBridge.accepted().catchError((Object _) => null);
+        if (call != null) await _pickUp(call);
+      }
     } catch (e) {
       setState(() => _error = e);
     }
@@ -159,6 +167,40 @@ class _LiveAppState extends State<LiveApp> {
 
   /// 一覧から「グループを作る」「招待コードで入る」を開いた。
   int? _addMode;
+
+  /// 着信画面で操作された。そのグループを開いていれば CallKitBridge が受けるので、ここでは開いていないときだけ受ける。
+  Future<void> _onCallEvent(CallEvent? e) async {
+    switch (e) {
+      case CallEventActionCallAccept(:final callKitParams):
+        await _pickUp(callKitParams);
+      case CallEventActionCallDecline(:final callKitParams):
+        final to = callTargetOf(callKitParams.extra);
+        if (to == null || _state?.calls?.groupId == to.groupId) return;
+        await FirebaseFirestore.instance
+            .doc('groups/${to.groupId}/calls/${to.callId}')
+            .update({'status': 'declined'})
+            .catchError((Object _) {});
+      default:
+        break;
+    }
+  }
+
+  /// 出ている途中の電話（同じ電話に2回出ない）。
+  String? _pickingUp;
+
+  /// 電話に出る：そのグループを開いてから、つなぐ。ログインがまだなら、終わったあと [_restore] から呼ばれる。
+  Future<void> _pickUp(CallKitParams call) async {
+    final to = callTargetOf(call.extra);
+    final uid = _uid;
+    if (to == null || uid == null || _pickingUp == to.callId || _state?.calls?.groupId == to.groupId) return;
+    _pickingUp = to.callId;
+    try {
+      _enter(await FirestoreBackend.open(uid, to.groupId));
+      await CallKitBridge.answer(_state!.calls!, to.callId, call.id);
+    } catch (_) {
+      await FlutterCallkitIncoming.endCall(call.id);
+    }
+  }
 
   CallKitBridge? _callKit;
 
@@ -224,6 +266,7 @@ class _LiveAppState extends State<LiveApp> {
     GoogleAuth.accountChanged.removeListener(_onAccountChanged);
     AppleAuth.accountChanged.removeListener(_onAccountChanged);
     _network?.cancel();
+    _callEvents?.cancel();
     _takeOpen()();
     super.dispose();
   }

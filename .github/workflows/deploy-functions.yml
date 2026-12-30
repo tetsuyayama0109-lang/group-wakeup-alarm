@@ -35,3 +35,30 @@ jobs:
           npx --yes firebase-tools@14 deploy --project group-wakeup --non-interactive --force \
             --only functions:notifyVoice,functions:notifyMessage,functions:notifyWebTalk,functions:notifyWebDirect,functions:notifyWebCall,functions:cleanupGroup,functions:cleanupMember,functions:deleteAccount
           rm -f "$RUNNER_TEMP/sa.json"
+      # iPhoneアプリの着信・トランシーバー。GitHub の Secrets に APNS_KEY（.p8 の中身）と APNS_KEY_ID を入れると公開される
+      - name: iPhoneアプリ用を公開する
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          APNS_KEY: ${{ secrets.APNS_KEY }}
+          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+          APNS_TEAM_ID: FUZA669Z4Q
+        run: |
+          if [ -z "$APNS_KEY" ] || [ -z "$APNS_KEY_ID" ]; then
+            echo "Apple の通知用の鍵がまだ無いので、公開しません"
+            exit 0
+          fi
+          trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
+          gcloud services enable secretmanager.googleapis.com --project group-wakeup --quiet
+          # 鍵を Secret Manager に入れる（中身が同じなら何もしない）
+          for name in APNS_KEY APNS_KEY_ID APNS_TEAM_ID; do
+            gcloud secrets describe "$name" --project group-wakeup --quiet >/dev/null 2>&1 \
+              || gcloud secrets create "$name" --replication-policy=automatic --project group-wakeup --quiet
+            now=$(gcloud secrets versions access latest --secret="$name" --project group-wakeup --quiet 2>/dev/null || true)
+            [ "$now" = "${!name}" ] || printf '%s' "${!name}" | gcloud secrets versions add "$name" --data-file=- --project group-wakeup --quiet
+          done
+          touch functions/apple-ready
+          npx --yes firebase-tools@14 deploy --project group-wakeup --non-interactive --force \
+            --only functions:notifyTalk,functions:notifyDirectTalk,functions:ringCall
