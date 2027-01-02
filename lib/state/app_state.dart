@@ -489,6 +489,9 @@ class AppState extends ChangeNotifier {
     _worldSub?.cancel();
     _incoming.close();
     _talkLimit?.cancel();
+    for (final t in _talkWaits) {
+      t.cancel();
+    }
     _cleanupTimer?.cancel();
     _autoSent.close();
     _incomingDirect.close();
@@ -572,16 +575,13 @@ class AppState extends ChangeNotifier {
 
   void _onDirectTalks(List<Talk> t) {
     directTalks = t;
-    final native = walkie?.supported ?? false;
     for (final x in t) {
       if (_heardTalks.add(x.id) &&
           _directLoaded &&
-          !native &&
           x.from != myId &&
           !isBlocked(x.from) &&
           !(live?.heardLiveRecently(x.from) ?? false)) {
-        final a = x.audio;
-        if (a != null && playTalks) _enqueue(a, talk: true);
+        _playTalk(x, 'd:${x.id}');
         if (x.to == myId) _incomingDirect.add(x);
       }
     }
@@ -592,32 +592,59 @@ class AppState extends ChangeNotifier {
   void _onTalks(List<Talk> t) {
     talks = t;
     // アプリを開いたときに残っていた声は鳴らさない。開いている間に届いた、ほかの人の声だけ流す。
-    // iPhoneアプリでは端末（トランシーバー）が鳴らすので、ここでは鳴らさない。
-    final native = walkie?.supported ?? false;
     for (final x in t) {
       if (_heardTalks.add(x.id) &&
           _talksLoaded &&
-          !native &&
           x.from != myId &&
           !isBlocked(x.from) &&
           !(live?.heardLiveRecently(x.from) ?? false)) {
-        final a = x.audio;
-        if (a != null && playTalks) _enqueue(a, talk: true);
+        _playTalk(x, x.id);
       }
     }
     _talksLoaded = true;
     notifyListeners();
   }
 
+  /// 端末（iPhoneのトランシーバー）かアプリの、どちらかが流すことにした声。二重に流さないための目印。
+  final Set<String> _claimedTalks = {};
+  final Set<Timer> _talkWaits = {};
+
+  /// 開いている間に届いた声を流す。iPhoneアプリでは端末が流すので少し待ち、
+  /// 来なければ（通知が届かない・許可がないなど）Web版と同じようにアプリが流す。
+  void _playTalk(Talk x, String key) {
+    final a = x.audio;
+    if (a == null) return;
+    if (!(walkie?.supported ?? false)) {
+      if (playTalks) _enqueue(a, talk: true);
+      return;
+    }
+    late final Timer wait;
+    wait = Timer(nativeTalkWait, () {
+      _talkWaits.remove(wait);
+      final front = WidgetsBinding.instance.lifecycleState;
+      if (front != null && front != AppLifecycleState.resumed) return;
+      if (!playTalks || isBlocked(x.from) || (live?.heardLiveRecently(x.from) ?? false)) return;
+      if (_claimedTalks.add(key)) _enqueue(a, talk: true);
+    });
+    _talkWaits.add(wait);
+  }
+
+  /// iPhoneの端末が声を流し始めるのを待つ時間。
+  static const nativeTalkWait = Duration(seconds: 3);
+
   /// iPhoneでロック中などに届いた声を読み込んで流す。
   Future<void> _onNativeTalk(({String groupId, String talkId}) t) async {
     final b = backend;
     try {
       if (b == null || t.groupId != b.groupId) return;
+      // 待ちきれずにアプリが流した声は、もう流さない
+      if (!_claimedTalks.add(t.talkId)) return;
       // 個人あての声は "d:" から始まる
       final talk = t.talkId.startsWith('d:') ? await b.directTalk(t.talkId.substring(2)) : await b.talk(t.talkId);
       final a = talk?.audio;
-      if (a != null && playTalks && !isBlocked(talk!.from)) {
+      // リアルタイムで聞いたばかりの声は、録音でもう一度流さない（Web版と同じ）
+      final heard = talk != null && (live?.heardLiveRecently(talk.from) ?? false);
+      if (a != null && playTalks && !heard && !isBlocked(talk!.from)) {
         await voice.play(a);
         await Future<void>.delayed(Duration(seconds: talk.seconds));
       }

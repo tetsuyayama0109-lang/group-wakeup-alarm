@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:group_wakeup/audio/native_alarm.dart';
 import 'package:group_wakeup/audio/voice_io.dart';
+import 'package:group_wakeup/audio/walkie.dart';
 import 'package:group_wakeup/data/group_backend.dart';
 import 'package:group_wakeup/screens/chat_screen.dart';
 import 'package:group_wakeup/state/app_state.dart';
@@ -89,7 +90,8 @@ class FakeBackend implements GroupBackend {
   @override
   Future<void> sendTalk(Uint8List audio, int seconds) async => calls.add('talk $seconds');
   @override
-  Future<Talk?> talk(String id) async => null;
+  Future<Talk?> talk(String id) async => savedTalk;
+  Talk? savedTalk;
   final directCtrl = StreamController<List<Talk>>.broadcast();
   @override
   Stream<List<Talk>> directTalks() => directCtrl.stream;
@@ -198,6 +200,22 @@ class FakeNativeAlarm extends NativeAlarm {
 
   @override
   Future<void> stopRinging() async => calls.add('stop');
+}
+
+/// iPhoneのトランシーバーの代わり。端末に声の通知が届いたことにできる。
+class FakeWalkie extends Walkie {
+  final arrived = StreamController<({String groupId, String talkId})>.broadcast();
+  int finishedCount = 0;
+  @override
+  bool get supported => true;
+  @override
+  Stream<({String groupId, String talkId})> get talks => arrived.stream;
+  @override
+  Future<void> join(String groupId, String groupName) async {}
+  @override
+  Future<void> flushPending() async {}
+  @override
+  Future<void> finished() async => finishedCount++;
 }
 
 void main() {
@@ -493,6 +511,81 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(voice.lastPlayed, same(hers));
     expect(s.talks.length, 3);
+  });
+
+  group('iPhoneアプリのトランシーバー', () {
+    final hers = wavFromPcm16(Uint8List(30));
+    Talk talk(String id, {String? to}) => Talk(id: id, from: 'u2', to: to, seconds: 1, at: now, audio: hers);
+
+    Future<(FakeBackend, AppState, FakeVoiceIO, FakeWalkie)> open(WidgetTester tester) async {
+      final b = FakeBackend();
+      final voice = FakeVoiceIO();
+      final w = FakeWalkie();
+      final s = AppState.live(b, now: now, voice: voice, walkie: w);
+      b.membersCtrl.add([
+        const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 430),
+        const RemoteMember(id: 'u2', name: 'さき', plannedMinute: 430),
+      ]);
+      b.talksCtrl.add(const []);
+      b.directCtrl.add(const []);
+      await tester.pump();
+      return (b, s, voice, w);
+    }
+
+    testWidgets('端末に通知が来なければ、少し待ってアプリが流す。遅れて来ても二重に流さない', (tester) async {
+      final (b, s, voice, w) = await open(tester);
+      b.talksCtrl.add([talk('t1')]);
+      await tester.pump();
+      expect(voice.lastPlayed, isNull);
+      await tester.pump(AppState.nativeTalkWait);
+      expect(voice.lastPlayed, same(hers));
+
+      final again = wavFromPcm16(Uint8List(40));
+      b.savedTalk = Talk(id: 't1', from: 'u2', seconds: 1, at: now, audio: again);
+      w.arrived.add((groupId: 'g1', talkId: 't1'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(voice.lastPlayed, same(hers));
+      expect(w.finishedCount, 1);
+      s.dispose();
+    });
+
+    testWidgets('端末が流した声は、アプリでは流さない', (tester) async {
+      final (b, s, voice, w) = await open(tester);
+      final native = wavFromPcm16(Uint8List(40));
+      b.savedTalk = Talk(id: 't1', from: 'u2', seconds: 1, at: now, audio: native);
+      b.talksCtrl.add([talk('t1')]);
+      await tester.pump();
+      w.arrived.add((groupId: 'g1', talkId: 't1'));
+      await tester.pump();
+      expect(voice.lastPlayed, same(native));
+      await tester.pump(AppState.nativeTalkWait);
+      await tester.pump(const Duration(seconds: 2));
+      expect(voice.lastPlayed, same(native));
+      s.dispose();
+    });
+
+    testWidgets('個人あての声も、お知らせが出て流れる', (tester) async {
+      final (b, s, voice, _) = await open(tester);
+      final notices = <Talk>[];
+      s.incomingDirect.listen(notices.add);
+      b.directCtrl.add([talk('d1', to: 'u1')]);
+      await tester.pump();
+      expect(notices.single.id, 'd1');
+      await tester.pump(AppState.nativeTalkWait);
+      expect(voice.lastPlayed, same(hers));
+      s.dispose();
+    });
+
+    testWidgets('受け取りをオフにしていたら流さない', (tester) async {
+      final (b, s, voice, _) = await open(tester);
+      s.setPlayTalks(false);
+      b.talksCtrl.add([talk('t1')]);
+      await tester.pump();
+      await tester.pump(AppState.nativeTalkWait);
+      expect(voice.lastPlayed, isNull);
+      s.dispose();
+    });
   });
 
   test('個人あてのトランシーバー：その人にだけ送り、自分あての声はすぐ流れてお知らせが出る', () async {
