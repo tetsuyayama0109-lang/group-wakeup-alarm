@@ -83,7 +83,11 @@ class AppState extends ChangeNotifier {
       _subs.add(w.tokens.listen((t) => _send((b) => b.savePttToken(t))));
       _subs.add(w.talks.listen(playNativeTalk));
       _subs.add(w.transmits.listen((t) => onTransmit(t.on)));
-      w.join(server.groupId, server.groupName).then((_) => w.flushPending());
+      w.join(server.groupId, server.groupName).then((_) async {
+        // 前に開いたときの「〇〇さんに返事」が残っていると、全員に届くのに1人だけに見えてしまう
+        await w.showReplyTo(null);
+        await w.flushPending();
+      });
     }
     _subs.add(
       server.groupWake().listen((w) {
