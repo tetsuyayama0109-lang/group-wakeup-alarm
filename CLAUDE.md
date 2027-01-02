@@ -110,6 +110,8 @@ npm run test:functions                # アカウント削除のテスト（test
 - Cloud Functions の初回公開は、権限（Eventarc）が行き渡るまで数分待って再実行が必要だった。
 - Android の APK ビルドで Maven Central が 429 を返すことがある → 少し待って再試行。
 - iPhoneアプリのトランシーバーは、端末の通知（Push to Talk）だけに任せると、通知が届かないとき開いていても声が流れない → 3秒待って来なければアプリが流す（`AppState._playTalk`）。同じ声を二重に流さないよう、先に流したほうが目印を付ける。
+- 「声を送る」の声は、iPhoneアプリでは画面を消していても流れる（`notifyVoiceTalk`、合図は `v:` で始まる）。起きる時刻の8時間前から起きる時刻までは流さず通知だけ（`functions/quiet.js`）。
+- トランシーバーは2人ともオンにすると会話になり（`AppState.talkPartner`）、電話に切り替えられる。会話していた相手のWeb版は着信画面なしでそのまま電話に移る（`canSwitchToCall`。自分のマイクがその人だけにオンのときに限る）。iPhoneアプリの相手には着信画面が出る。
 - Wi-Fi とモバイル通信が切りかわると、WebRTC の道が切れ、Firestore への書き込みの返事も返ってこない → 声の道は `lib/calls/peer_link.dart` が最大30秒つなぎ直す（説明書きは候補と同じ場所に `no` を付けて送る）。通話を終える・話し終えるなどの片づけでは、書き込みの返事を `await` で待たない。
 - ルールの変更は `main` に入るまで本番に反映されない。お試しURLも本番のルールで動くので、ルールを足した機能（グループを抜けるなど）はマージ後に本番で確かめる。
 - 直接つながらない回線用の TURN サーバーは未導入。アプリは Firestore の `config/ice` から読むようにしてあるので、持ち主がTURNのアカウントを作ったら、そこに入れるだけで使える（アカウント作成は持ち主に相談）。
@@ -118,7 +120,7 @@ npm run test:functions                # アカウント削除のテスト（test
 
 1. **本物のiPhoneアプリ**（持ち主の希望）：画面が消えていてもマナーモードでも鳴るアラーム（AlarmKit, iOS 26+）、ロック中に声が届く、本物の電話の着信（CallKit + PushKit）。
    - **Apple Developer は登録済み。** 登録を求めない。
-   - Appleの鍵が要る関数（`notifyTalk` / `notifyDirectTalk` / `ringCall`）は、鍵があるときだけ公開。GitHub の Secrets に `APNS_KEY`（.p8 の中身）と `APNS_KEY_ID` を入れて「通知の仕組みを公開」を動かすと、鍵を Secret Manager に入れて公開する。鍵は Apple Developer の Keys で「Apple Push Notifications service (APNs)」を付けて作る（App Store Connect の API キーとは別のもの）。
+   - Appleの鍵が要る関数（`notifyTalk` / `notifyDirectTalk` / `notifyVoiceTalk` / `ringCall`）は、鍵があるときだけ公開。GitHub の Secrets に `APNS_KEY`（.p8 の中身）と `APNS_KEY_ID` を入れて「通知の仕組みを公開」を動かすと、鍵を Secret Manager に入れて公開する。鍵は Apple Developer の Keys で「Apple Push Notifications service (APNs)」を付けて作る（App Store Connect の API キーとは別のもの）。
    - Appleでログイン（`lib/auth/apple_auth.dart`）のボタンは、`AppleAuth.ready` を true にするまで本番に出ない（お試しURLにだけ出る）。Apple Developer と Firebase の設定が終わってから true にする。
      iPhoneアプリには出る（Services ID が要らないため）。Firebase の Apple はオンになっているが、Web版には Services ID・Team ID・鍵の登録がまだ要る（2027-01-02 に「Code flow is not enabled for Apple」と返るのを確認）。
    - iPhoneの Googleログインには、`Info.plist` の `CFBundleURLSchemes`（`app-` ＋ FirebaseのiOSアプリID）が要る。無いと、押した瞬間にアプリが落ちる。

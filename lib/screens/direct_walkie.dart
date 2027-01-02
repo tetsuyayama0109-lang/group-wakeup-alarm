@@ -34,6 +34,7 @@ class _DirectWalkie extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final log = state.talksWith(member.id);
+    final together = state.talkPartner == member.id;
     final recent = log.length > 6 ? log.sublist(log.length - 6) : log;
     return SafeArea(
       child: Padding(
@@ -45,8 +46,10 @@ class _DirectWalkie extends StatelessWidget {
             Text('${member.name}さんとトランシーバー', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             const SizedBox(height: 4),
             Text(
-              'あなたの声は${member.name}さんにだけ流れます。相手が出なくても、そのまま聞こえます',
-              style: const TextStyle(color: AppColors.muted, fontSize: 13),
+              together
+                  ? '2人ともオンです。そのまま普通に会話できます'
+                  : 'あなたの声は${member.name}さんにだけ流れます。${member.name}さんもオンにすると、そのまま会話できます',
+              style: TextStyle(color: together ? AppColors.accent : AppColors.muted, fontSize: 13),
             ),
             const SizedBox(height: 12),
             if (recent.isEmpty)
@@ -85,11 +88,12 @@ class _DirectWalkie extends StatelessWidget {
             const SizedBox(height: 8),
             TextButton.icon(
               onPressed: () {
+                final nav = Navigator.of(parent);
                 Navigator.of(context).pop();
-                Navigator.of(parent).push(MaterialPageRoute<void>(builder: (_) => CallScreen(memberId: member.id)));
+                switchToCall(nav, state, member.id);
               },
               icon: const Icon(Icons.call_outlined, size: 18),
-              label: const Text('通話にする（相手が出ると、同時に話せます）'),
+              label: Text(together ? '電話に切り替える' : '通話にする（相手が出ると、同時に話せます）'),
             ),
           ],
         ),

@@ -11,6 +11,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http2 = require('node:http2');
 const path = require('node:path');
+const { isQuiet } = require('./quiet');
 
 // Apple の通知用の鍵（APNs の .p8）。Apple Developer 登録後に `firebase functions:secrets:set` で入れる
 // Apple の鍵が入るまでは、鍵が必要な関数（iPhoneアプリ用）は公開せず、鍵の宣言もしない
@@ -53,6 +54,41 @@ exports.notifyVoice = onDocumentCreated(
     });
   },
 );
+
+// 声が届いた → 受け取る人のiPhoneアプリで、画面を消していてもそのまま声を流す（Push to Talk 通知）。
+// 受け取りをオフにしている人と、寝ている時間の人には流さない（上の notifyVoice の通知だけ）
+if (APPLE_READY) exports.notifyVoiceTalk = onDocumentCreated(
+  { document: 'groups/{groupId}/voices/{voiceId}', region: REGION, secrets: [APNS_KEY, APNS_KEY_ID, APNS_TEAM_ID] },
+  async (event) => {
+    const v = event.data && event.data.data();
+    if (!v || !v.to || v.to === v.from) return;
+    const db = getFirestore();
+    const { groupId, voiceId } = event.params;
+    const [user, toMember, fromMember] = await Promise.all([
+      db.doc(`users/${v.to}`).get(),
+      db.doc(`groups/${groupId}/members/${v.to}`).get(),
+      db.doc(`groups/${groupId}/members/${v.from}`).get(),
+    ]);
+    if (!playsAloud(user, toMember, groupId, v.from)) return;
+    // アプリ側は "v:" で始まるものを「声を送る」の声として読み込む
+    const status = await sendApns(user.get('pttToken'), `${BUNDLE_ID}.voip-ptt`, 'pushtotalk', {
+      activeSpeaker: fromMember.get('name') || 'メンバー',
+      groupId,
+      talkId: `v:${voiceId}`,
+    });
+    if (status === 410 || status === 400) await db.doc(`users/${v.to}`).update({ pttToken: null });
+  },
+);
+
+// 届いた声を、受け取る人のiPhoneでそのまま流すか
+function playsAloud(user, member, groupId, from) {
+  if (!user.get('pttToken') || user.get('pttGroupId') !== groupId || hasBlocked(user, from)) return false;
+  // 声の合図に対応した版のアプリだけ（古い版に送ると、話し中の表示だけが残る）
+  if (!user.get('pttVoices') || (user.get('muteVoices') || []).includes(groupId)) return false;
+  const woke = member.get('wokeAt');
+  const offset = user.get('utcOffset');
+  return !isQuiet(member.get('plannedMinute'), woke ? woke.toMillis() : null, Number.isInteger(offset) ? offset : 540, Date.now());
+}
 
 // チャットに書き込みがあった → ほかのメンバーに通知
 exports.notifyMessage = onDocumentCreated(

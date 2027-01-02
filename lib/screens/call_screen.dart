@@ -5,6 +5,13 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
+/// トランシーバーから電話に切り替える。会話していた相手なら、相手もそのまま電話に移る
+/// （iPhoneアプリの相手には、iPhoneの着信画面が出る）。
+Future<void> switchToCall(NavigatorState nav, AppState state, String memberId) async {
+  if (state.talking) await state.endTalk(send: state.talkPartner != memberId);
+  await nav.push(MaterialPageRoute<void>(builder: (_) => CallScreen(memberId: memberId)));
+}
+
 /// 電話（かける側・通話中）。
 ///
 /// 本番では本物の音声通話をする。相手のiPhoneはロック中でも普通の電話のように鳴り、出たら話せる。

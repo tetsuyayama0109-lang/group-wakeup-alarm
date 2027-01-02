@@ -71,6 +71,7 @@ class IncomingCallScreen extends StatelessWidget {
                       nav.pushReplacement(
                         MaterialPageRoute<void>(builder: (_) => CallScreen(memberId: callerId, startCall: false)),
                       );
+                      if (state.talking) await state.endTalk();
                       await calls.answer(id);
                     },
                   ),

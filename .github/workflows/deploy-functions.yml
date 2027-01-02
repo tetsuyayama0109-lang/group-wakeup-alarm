@@ -61,4 +61,4 @@ jobs:
           done
           touch functions/apple-ready
           npx --yes firebase-tools@14 deploy --project group-wakeup --non-interactive --force \
-            --only functions:notifyTalk,functions:notifyDirectTalk,functions:ringCall
+            --only functions:notifyTalk,functions:notifyDirectTalk,functions:notifyVoiceTalk,functions:ringCall

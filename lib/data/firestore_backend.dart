@@ -794,8 +794,30 @@ class FirestoreBackend implements GroupBackend {
   }
 
   @override
-  Future<void> savePttToken(String token) =>
-      _db.collection('users').doc(uid).set({'pttToken': token, 'pttGroupId': groupId}, SetOptions(merge: true));
+  Future<Talk?> voiceTalk(String id) async {
+    final v = (await _group.collection('voices').doc(id).get()).data();
+    if (v == null) return null;
+    final c = (await _group.collection('clips').doc(v['clipId'] as String).get()).data();
+    final audio = c?['audio'];
+    if (c == null || audio is! Blob) return null;
+    return Talk(
+      id: id,
+      from: v['from'] as String,
+      to: uid,
+      seconds: (c['seconds'] as int?) ?? 0,
+      at: (v['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      audio: audio.bytes,
+    );
+  }
+
+  /// pttVoices は「声を送る」の声も流せる版の目印、utcOffset は寝ている時間を決めるための時計のずれ（分）。
+  @override
+  Future<void> savePttToken(String token) => _db.collection('users').doc(uid).set({
+    'pttToken': token,
+    'pttGroupId': groupId,
+    'pttVoices': true,
+    'utcOffset': DateTime.now().timeZoneOffset.inMinutes,
+  }, SetOptions(merge: true));
 
   @override
   Stream<GroupWake?> groupWake() => _group.snapshots().map((d) {

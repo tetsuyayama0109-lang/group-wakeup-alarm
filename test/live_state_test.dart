@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:group_wakeup/audio/native_alarm.dart';
 import 'package:group_wakeup/audio/voice_io.dart';
 import 'package:group_wakeup/audio/walkie.dart';
+import 'package:group_wakeup/calls/live_talk.dart';
 import 'package:group_wakeup/data/group_backend.dart';
 import 'package:group_wakeup/screens/chat_screen.dart';
 import 'package:group_wakeup/state/app_state.dart';
@@ -92,6 +94,8 @@ class FakeBackend implements GroupBackend {
   @override
   Future<Talk?> talk(String id) async => savedTalk;
   Talk? savedTalk;
+  @override
+  Future<Talk?> voiceTalk(String id) async => savedTalk;
   final directCtrl = StreamController<List<Talk>>.broadcast();
   @override
   Stream<List<Talk>> directTalks() => directCtrl.stream;
@@ -216,6 +220,24 @@ class FakeWalkie extends Walkie {
   Future<void> flushPending() async {}
   @override
   Future<void> finished() async => finishedCount++;
+}
+
+/// リアルタイムのトランシーバーの代わり。相手が話し始めた・やめたことにできる。
+class FakeLive implements LiveTalk {
+  @override
+  final speaking = ValueNotifier<String?>(null);
+  @override
+  final connected = ValueNotifier<Set<String>>(const {});
+  @override
+  Future<void> start(List<String> to) async {}
+  @override
+  Future<Set<String>> stop() async => connected.value;
+  @override
+  void setListening(bool on) {}
+  @override
+  bool heardLiveRecently(String from, {Duration within = const Duration(seconds: 90)}) => false;
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
 void main() {
@@ -513,6 +535,70 @@ void main() {
     expect(s.talks.length, 3);
   });
 
+  group('トランシーバーで会話', () {
+    Future<(FakeBackend, AppState, FakeLive)> open() async {
+      final b = FakeBackend();
+      final s = AppState.live(b, now: now, voice: FakeVoiceIO());
+      final live = FakeLive();
+      s.live = live;
+      b.membersCtrl.add([
+        const RemoteMember(id: 'u1', name: 'てつや', plannedMinute: 430),
+        const RemoteMember(id: 'u2', name: 'さき', plannedMinute: 430),
+        const RemoteMember(id: 'u3', name: 'けん', plannedMinute: 430),
+      ]);
+      await Future<void>.delayed(Duration.zero);
+      return (b, s, live);
+    }
+
+    test('2人ともオンにしたときだけ、会話になる', () async {
+      final (_, s, live) = await open();
+      live.speaking.value = 'u2';
+      expect(s.talkPartner, isNull);
+      await s.startTalk(to: 'u2');
+      expect(s.talkPartner, 'u2');
+      live.speaking.value = 'u3';
+      expect(s.talkPartner, isNull);
+      s.dispose();
+    });
+
+    test('会話していた相手からの電話だけ、そのまま出る', () async {
+      final (_, s, live) = await open();
+      live.speaking.value = 'u2';
+      expect(s.canSwitchToCall('u2'), isFalse); // 自分のマイクがオフ
+      await s.startTalk(to: 'u2');
+      live.speaking.value = null; // 相手が電話に切り替えた
+      expect(s.canSwitchToCall('u2'), isTrue);
+      expect(s.canSwitchToCall('u3'), isFalse);
+      s.debugNow = now.add(const Duration(seconds: 30));
+      expect(s.canSwitchToCall('u2'), isFalse); // 時間がたったら、ふつうに着信画面を出す
+      s.dispose();
+    });
+
+    test('グループ全員に話しているとき・自分が話すのをやめたあとは、そのまま出ない', () async {
+      final (_, s, live) = await open();
+      live.speaking.value = 'u2';
+      await s.startTalk();
+      expect(s.talkPartner, 'u2');
+      expect(s.canSwitchToCall('u2'), isFalse);
+      await s.endTalk();
+      await s.startTalk(to: 'u2');
+      await s.endTalk();
+      expect(s.canSwitchToCall('u2'), isFalse);
+      s.dispose();
+    });
+
+    test('電話に切り替えるときは、録音を送らない', () async {
+      final (b, s, live) = await open();
+      live.speaking.value = 'u2';
+      await s.startTalk(to: 'u2');
+      await s.endTalk(send: false);
+      await Future<void>.delayed(Duration.zero);
+      expect(s.talking, isFalse);
+      expect(b.calls.where((c) => c.startsWith('direct')), isEmpty);
+      s.dispose();
+    });
+  });
+
   group('iPhoneアプリのトランシーバー', () {
     final hers = wavFromPcm16(Uint8List(30));
     Talk talk(String id, {String? to}) => Talk(id: id, from: 'u2', to: to, seconds: 1, at: now, audio: hers);
@@ -574,6 +660,26 @@ void main() {
       expect(notices.single.id, 'd1');
       await tester.pump(AppState.nativeTalkWait);
       expect(voice.lastPlayed, same(hers));
+      s.dispose();
+    });
+
+    testWidgets('「声を送る」の声も、画面を消している間に届いたら流して「聞いた」にする', (tester) async {
+      final (b, s, voice, w) = await open(tester);
+      b.savedTalk = Talk(id: 'x1', from: 'u2', to: 'u1', seconds: 1, at: now, audio: hers);
+      w.arrived.add((groupId: 'g1', talkId: 'v:x1'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(voice.lastPlayed, same(hers));
+      expect(w.finishedCount, 1);
+
+      // 流さない設定なら流さない。端末の「話し中」はちゃんと終わらせる
+      voice.lastPlayed = null;
+      s.setPlayVoices(false);
+      w.arrived.add((groupId: 'g1', talkId: 'v:x2'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(voice.lastPlayed, isNull);
+      expect(w.finishedCount, 2);
       s.dispose();
     });
 

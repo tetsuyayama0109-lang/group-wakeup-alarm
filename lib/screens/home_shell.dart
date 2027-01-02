@@ -9,6 +9,7 @@ import '../state/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/mic_help.dart';
+import 'call_screen.dart';
 import 'chat_screen.dart';
 import 'group_screen.dart';
 import 'library_screen.dart';
@@ -195,9 +196,16 @@ class _LiveBar extends StatelessWidget {
     return ValueListenableBuilder<String?>(
       valueListenable: speaking,
       builder: (context, who, _) {
-        if (who == null) return const SizedBox.shrink();
         final state = AppScope.of(context);
-        final replying = state.talking && (state.talkingTo == who || state.talkingTo == null);
+        final together = state.talkPartner != null;
+        // 相手が先に話し終えても、自分のマイクが入っている間は「やめる」を出しておく
+        final talking = state.talking && (who == null || together);
+        if (who == null && !talking) return const SizedBox.shrink();
+        final name = who != null
+            ? '${state.memberName(who)}さん'
+            : state.talkingTo == null
+            ? 'みんな'
+            : '${state.memberName(state.talkingTo)}さん';
         return SafeArea(
           bottom: false,
           child: Material(
@@ -210,21 +218,31 @@ class _LiveBar extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      replying ? '${state.memberName(who)}さんと話しています' : '${state.memberName(who)}さんが話しています',
+                      together
+                          ? '$nameと会話しています'
+                          : talking
+                          ? '$nameに話しています'
+                          : '$nameが話しています',
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
+                  if (together)
+                    IconButton(
+                      tooltip: '電話に切り替える',
+                      onPressed: () => switchToCall(Navigator.of(context), state, who!),
+                      icon: const Icon(Icons.call, color: AppColors.accent),
+                    ),
                   FilledButton.icon(
-                    style: FilledButton.styleFrom(backgroundColor: replying ? AppColors.late : AppColors.accent),
+                    style: FilledButton.styleFrom(backgroundColor: talking ? AppColors.late : AppColors.accent),
                     onPressed: () async {
-                      if (replying) {
+                      if (talking) {
                         await state.endTalk();
                       } else if (!await state.startTalk(to: who) && context.mounted) {
                         await showMicHelp(context);
                       }
                     },
-                    icon: Icon(replying ? Icons.call_end : Icons.mic, size: 18),
-                    label: Text(replying ? '話すのをやめる' : '話し返す'),
+                    icon: Icon(talking ? Icons.mic_off : Icons.mic, size: 18),
+                    label: Text(talking ? '話すのをやめる' : '話し返す'),
                   ),
                 ],
               ),
