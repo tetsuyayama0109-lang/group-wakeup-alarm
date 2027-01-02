@@ -81,8 +81,13 @@ class AppState extends ChangeNotifier {
     final w = walkie;
     if (w != null && w.supported) {
       _subs.add(w.tokens.listen((t) => _send((b) => b.savePttToken(t))));
-      _subs.add(w.talks.listen(_onNativeTalk));
-      w.join(server.groupId, server.groupName).then((_) => w.flushPending());
+      _subs.add(w.talks.listen(playNativeTalk));
+      _subs.add(w.transmits.listen((t) => onTransmit(t.on)));
+      w.join(server.groupId, server.groupName).then((_) async {
+        // 前に開いたときの「〇〇さんに返事」が残っていると、全員に届くのに1人だけに見えてしまう
+        await w.showReplyTo(null);
+        await w.flushPending();
+      });
     }
     _subs.add(
       server.groupWake().listen((w) {
@@ -251,7 +256,7 @@ class AppState extends ChangeNotifier {
   }
 
   void _playNext() {
-    if (_playing != null || _alarmRinging || _queue.isEmpty) return;
+    if (_playing != null || _alarmRinging || _callRinging || _queue.isEmpty) return;
     final next = _queue.removeAt(0);
     _playing = next;
     voice.play(next.wav);
@@ -297,14 +302,35 @@ class AppState extends ChangeNotifier {
   set alarmRinging(bool on) {
     _alarmRinging = on;
     if (on) {
-      // アラームの音に替わる。流していた声は、あとで最初から流し直す
-      final cut = _playing;
-      _stopQueue();
-      if (cut != null) _queue.insert(0, cut);
+      _holdQueue();
     } else {
       _playNext();
     }
   }
+
+  /// アラームや着信の音に替わる。流していた声は、あとで最初から流し直す
+  void _holdQueue() {
+    final cut = _playing;
+    _stopQueue();
+    if (cut != null) _queue.insert(0, cut);
+  }
+
+  /// 着信画面が出ている間、着信音をくり返す（アラームが鳴っていれば、アラームの音を優先する）。
+  bool get callRinging => _callRinging;
+  bool _callRinging = false;
+  set callRinging(bool on) {
+    if (on == _callRinging) return;
+    _callRinging = on;
+    if (on) {
+      _holdQueue();
+      if (!_alarmRinging) voice.play(_ringtone, loop: true);
+    } else if (!_alarmRinging) {
+      voice.stopPlayback();
+      _playNext();
+    }
+  }
+
+  static final _ringtone = ringtoneWav();
 
   /// 開いている間に届いた声（声を送る）を、すぐ1回流す。録音の読み込みが後から来ても流す。
   void _autoPlayVoices() {
@@ -331,8 +357,14 @@ class AppState extends ChangeNotifier {
         _ringVoice = (clip: c, from: members.where((m) => m.id == v.from).firstOrNull, voiceId: v.id);
         continue;
       }
-      _enqueue(c.audio!, talk: false);
-      markVoiceHeard(v.id);
+      _afterNative(
+        'v:${v.id}',
+        ok: () => playVoices && !isBlocked(v.from),
+        play: () {
+          _enqueue(c.audio!, talk: false);
+          markVoiceHeard(v.id);
+        },
+      );
       _incomingVoice.add(v.from);
     }
     // 最初の一覧（開いたときにすでにあった声）は流さない。録音の読み込みを待ってから「読み込み済み」にする
@@ -354,10 +386,49 @@ class AppState extends ChangeNotifier {
   LiveTalk? get live => _live;
   LiveTalk? _live;
   set live(LiveTalk? v) {
+    _live?.speaking.removeListener(_onSpeaking);
     _live = v;
     v?.setListening(playTalks);
+    v?.speaking.addListener(_onSpeaking);
     // つながった人数が変わったら、話している人の画面を更新する
     v?.connected.addListener(notifyListeners);
+  }
+
+  void _onSpeaking() {
+    _noteConversation();
+    notifyListeners();
+  }
+
+  // ---- トランシーバーでの会話（2人ともオン） ----
+
+  /// いま会話している相手（相手の声が流れていて、自分もその人に話している）。いなければ null。
+  String? get talkPartner {
+    final who = live?.speaking.value;
+    return who != null && talking && (talkingTo == null || talkingTo == who) ? who : null;
+  }
+
+  /// 最後に会話していた相手と、相手が話すのをやめた時刻（まだ話していれば null）。
+  String? _lastPartner;
+  DateTime? _partnerLeftAt;
+
+  void _noteConversation() {
+    final p = talkPartner;
+    if (p != null) {
+      _lastPartner = p;
+      _partnerLeftAt = null;
+    } else if (_lastPartner != null) {
+      _partnerLeftAt ??= now;
+    }
+  }
+
+  /// [from] からの電話に、着信画面を出さずにそのまま出るか（会話中に相手が電話に切り替えたとき）。
+  /// 自分のマイクがその人だけに向けてオンのままで、ついさっきまで会話していたときに限る。
+  bool canSwitchToCall(String from) {
+    if (!talking || _lastPartner != from) return false;
+    final to = _targets(talkingTo);
+    if (to.length != 1 || to.single != from) return false;
+    final left = _partnerLeftAt;
+    return left == null || now.difference(left) < const Duration(seconds: 20);
   }
 
   /// 話している声が、いまリアルタイムで届いている人数。
@@ -476,7 +547,11 @@ class AppState extends ChangeNotifier {
   bool get worldIsSample => backend == null;
   int get awakeCount => members.where((m) => m.status == WakeStatus.awake).length;
 
-  Member member(String id) => members.firstWhere((m) => m.id == id);
+  /// 通知から開いた直後など、メンバーをまだ読み込んでいない間は「メンバー」として出す。
+  Member member(String id) => members.firstWhere(
+    (m) => m.id == id,
+    orElse: () => Member(id: id, name: 'メンバー', plannedMinute: 0, status: WakeStatus.noRecord),
+  );
   VoiceClip clip(String id) => clips.where((c) => c.id == id).firstOrNull ?? builtinClip(id)!;
 
   @override
@@ -489,6 +564,10 @@ class AppState extends ChangeNotifier {
     _worldSub?.cancel();
     _incoming.close();
     _talkLimit?.cancel();
+    _live?.speaking.removeListener(_onSpeaking);
+    for (final t in _talkWaits) {
+      t.cancel();
+    }
     _cleanupTimer?.cancel();
     _autoSent.close();
     _incomingDirect.close();
@@ -572,16 +651,13 @@ class AppState extends ChangeNotifier {
 
   void _onDirectTalks(List<Talk> t) {
     directTalks = t;
-    final native = walkie?.supported ?? false;
     for (final x in t) {
       if (_heardTalks.add(x.id) &&
           _directLoaded &&
-          !native &&
           x.from != myId &&
           !isBlocked(x.from) &&
           !(live?.heardLiveRecently(x.from) ?? false)) {
-        final a = x.audio;
-        if (a != null && playTalks) _enqueue(a, talk: true);
+        _playTalk(x, 'd:${x.id}');
         if (x.to == myId) _incomingDirect.add(x);
       }
     }
@@ -592,37 +668,115 @@ class AppState extends ChangeNotifier {
   void _onTalks(List<Talk> t) {
     talks = t;
     // アプリを開いたときに残っていた声は鳴らさない。開いている間に届いた、ほかの人の声だけ流す。
-    // iPhoneアプリでは端末（トランシーバー）が鳴らすので、ここでは鳴らさない。
-    final native = walkie?.supported ?? false;
     for (final x in t) {
       if (_heardTalks.add(x.id) &&
           _talksLoaded &&
-          !native &&
           x.from != myId &&
           !isBlocked(x.from) &&
           !(live?.heardLiveRecently(x.from) ?? false)) {
-        final a = x.audio;
-        if (a != null && playTalks) _enqueue(a, talk: true);
+        _playTalk(x, x.id);
       }
     }
     _talksLoaded = true;
     notifyListeners();
   }
 
+  /// 端末（iPhoneのトランシーバー）かアプリの、どちらかが流すことにした声。二重に流さないための目印。
+  final Set<String> _claimedTalks = {};
+  final Set<Timer> _talkWaits = {};
+
+  /// 開いている間に届いた声を流す。iPhoneアプリでは端末が流すので少し待ち、
+  /// 来なければ（通知が届かない・許可がないなど）Web版と同じようにアプリが流す。
+  void _playTalk(Talk x, String key) {
+    final a = x.audio;
+    if (a == null) return;
+    _afterNative(
+      key,
+      ok: () => playTalks && !isBlocked(x.from) && !(live?.heardLiveRecently(x.from) ?? false),
+      play: () => _enqueue(a, talk: true),
+    );
+  }
+
+  /// 声を流す。iPhoneアプリでは、端末が先に流したら何もしない。
+  void _afterNative(String key, {required bool Function() ok, required VoidCallback play}) {
+    if (!(walkie?.supported ?? false)) {
+      if (ok()) play();
+      return;
+    }
+    late final Timer wait;
+    wait = Timer(nativeTalkWait, () {
+      _talkWaits.remove(wait);
+      // 画面が出ていないときは、音を使えるのは端末が合図をくれたときだけ（playNativeTalk）
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      if (ok() && _claimedTalks.add(key)) play();
+    });
+    _talkWaits.add(wait);
+  }
+
+  /// iPhoneの端末が声を流し始めるのを待つ時間。
+  static const nativeTalkWait = Duration(seconds: 3);
+
   /// iPhoneでロック中などに届いた声を読み込んで流す。
-  Future<void> _onNativeTalk(({String groupId, String talkId}) t) async {
+  Future<void> playNativeTalk(({String groupId, String talkId}) t) async {
     final b = backend;
     try {
       if (b == null || t.groupId != b.groupId) return;
+      // 「声を送る」の声は "v:" から始まる。アラームの画面が出ている間は、そちらで流す
+      final sent = t.talkId.startsWith('v:');
+      if (sent && (alarmRinging || _snoozeAt != null)) return;
+      // 待ちきれずにアプリが流した声は、もう流さない
+      if (!_claimedTalks.add(t.talkId)) return;
       // 個人あての声は "d:" から始まる
-      final talk = t.talkId.startsWith('d:') ? await b.directTalk(t.talkId.substring(2)) : await b.talk(t.talkId);
+      final talk = sent
+          ? await b.voiceTalk(t.talkId.substring(2))
+          : t.talkId.startsWith('d:')
+          ? await b.directTalk(t.talkId.substring(2))
+          : await b.talk(t.talkId);
       final a = talk?.audio;
-      if (a != null && playTalks && !isBlocked(talk!.from)) {
+      if (talk != null && !isBlocked(talk.from)) _setReplyTo(talk.to == myId ? talk.from : null);
+      // リアルタイムで聞いたばかりの声は、録音でもう一度流さない（Web版と同じ）
+      final heard = !sent && talk != null && (live?.heardLiveRecently(talk.from) ?? false);
+      if (a != null && (sent ? playVoices : playTalks) && !heard && !isBlocked(talk!.from)) {
         await voice.play(a);
+        if (sent) markVoiceHeard(talk.id);
         await Future<void>.delayed(Duration(seconds: talk.seconds));
       }
     } finally {
       await walkie?.finished();
+    }
+  }
+
+  /// iPhoneの「話す」ボタンで話す相手。最後に届いた声が自分だけあてならその人、全員あてならグループ（null）。
+  /// だれに届くかは、iPhoneのトランシーバーの画面にも出す。
+  String? _replyTo;
+
+  void _setReplyTo(String? id) {
+    if (id == _replyTo) return;
+    _replyTo = id;
+    walkie?.showReplyTo(id == null ? null : memberName(id));
+  }
+
+  /// いまの話が、iPhoneの「話す」ボタンで始まったものか。
+  bool _systemTalk = false;
+
+  /// iPhoneの「話す」ボタンが押された・離された（ロック画面や、ほかのアプリを使っているとき）。
+  /// 押している間の声を録音し、離したら送る。
+  Future<void> onTransmit(bool on) async {
+    if (!on) {
+      if (_systemTalk) await endTalk();
+      return;
+    }
+    if (talking) {
+      await walkie?.stopTransmitting(); // アプリの中のボタンで話している
+      return;
+    }
+    _systemTalk = true;
+    final ok = await startTalk(to: _replyTo);
+    if (!ok) {
+      _systemTalk = false;
+      await walkie?.stopTransmitting();
+    } else if (!(walkie?.transmitting ?? false)) {
+      await endTalk(); // 準備している間に離した
     }
   }
 
@@ -633,13 +787,17 @@ class AppState extends ChangeNotifier {
   /// マイクが使えなければ false。30秒たつと自動で送る。
   Future<bool> startTalk({String? to}) async {
     if (talking) return true;
-    final ok = await voice.start();
+    final ok = await voice.start(system: _systemTalk);
     talking = ok;
     talkingTo = ok ? to : null;
     _recording = ok;
     _pendingWav = null;
+    _lastPartner = null;
+    _partnerLeftAt = null;
+    _noteConversation();
     // アプリを開いている相手には、話している声をその場で流し続ける（押し直すまで）
-    if (ok) live?.start(_targets(to));
+    // （iPhoneの「話す」ボタンのときは、画面が出ていないので録音だけで届ける）
+    if (ok && !_systemTalk) live?.start(_targets(to));
     _talkLimit?.cancel();
     if (ok) _talkLimit = Timer(const Duration(seconds: maxTalkSeconds), _onTalkLimit);
     notifyListeners();
@@ -671,17 +829,23 @@ class AppState extends ChangeNotifier {
   }
 
   /// 話し終えた。録音（1秒以上）を送る（リアルタイムで聞こえていた人の端末では流れない）。届けられたら true。
-  Future<bool> endTalk() async {
+  /// 会話から電話に切り替えるときは [send] を false にして、録音を送らない。
+  Future<bool> endTalk({bool send = true}) async {
     if (!talking) return false;
     _talkLimit?.cancel();
     final to = talkingTo;
     talking = false;
     talkingTo = null;
+    if (_systemTalk) {
+      _systemTalk = false;
+      if (walkie?.transmitting ?? false) walkie?.stopTransmitting(); // 録音の上限になった
+    }
     notifyListeners();
     final heard = await live?.stop() ?? const <String>{};
     final wav = _recording ? await voice.stop() : _pendingWav;
     _recording = false;
     _pendingWav = null;
+    if (!send) return heard.isNotEmpty;
     final targets = _targets(to);
     lastTalkLive = targets.isNotEmpty && targets.every(heard.contains);
     // 録音はいつも送る。「つながった」だけでは相手に聞こえていたとは限らない（音を鳴らせない状態など）。

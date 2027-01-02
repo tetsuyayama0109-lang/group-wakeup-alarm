@@ -138,6 +138,9 @@ abstract class GroupBackend {
   /// トランシーバーの声を1件読む（iPhoneのロック中に届いたときに使う）。
   Future<Talk?> talk(String id);
 
+  /// 「声を送る」で届いた声を1件、録音ごと読む（iPhoneのロック中に届いたときに使う）。
+  Future<Talk?> voiceTalk(String id);
+
   /// iPhoneのトランシーバー通知の宛先を保存する。
   Future<void> savePttToken(String token);
 

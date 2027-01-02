@@ -16,6 +16,9 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 
 /**
  * アラームを鳴らす。「止める」「あと5分」（通知かアプリ）を押すまで、選んだ目覚まし音をくり返す。
@@ -35,6 +38,7 @@ class AlarmService : Service() {
             startForeground(NOTIFICATION_ID, n)
         }
         play()
+        vibrate()
         // 止め忘れても、鳴りっぱなしにはしない（10分で止める）
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({ stopSelf() }, 10 * 60_000L)
@@ -43,6 +47,7 @@ class AlarmService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        vibrator().cancel()
         player?.run {
             try {
                 stop()
@@ -54,6 +59,26 @@ class AlarmService : Service() {
         @Suppress("DEPRECATION")
         stopForeground(true)
         super.onDestroy()
+    }
+
+    private fun vibrator(): Vibrator =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        }
+
+    /** 止めるまで、くり返しふるわせる。 */
+    @Suppress("DEPRECATION")
+    private fun vibrate() {
+        val pattern = longArrayOf(0, 800, 700)
+        val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vibrator().vibrate(VibrationEffect.createWaveform(pattern, 0), attrs)
+        } else {
+            vibrator().vibrate(pattern, 0, attrs)
+        }
     }
 
     private fun play() {

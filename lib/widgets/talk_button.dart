@@ -65,6 +65,8 @@ String talkHint(AppState state, {String? to}) {
   final who = to == null ? 'みんな' : '${state.memberName(to)}さん';
   final live = state.liveListeners;
   if (!mine) return 'タップで話し始めます。$whoのスマホから、そのまま声が流れます';
+  final partner = state.talkPartner;
+  if (partner != null) return '${state.memberName(partner)}さんと会話しています。もう一度タップで終わります';
   if (live > 0) return '${to == null ? '$live人' : who}に声が流れています。もう一度タップで終わります';
   return '話しています…もう一度タップで$whoに届きます（最大${AppState.maxTalkSeconds}秒）';
 }

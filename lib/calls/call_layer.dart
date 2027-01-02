@@ -49,6 +49,11 @@ class _CallLayerState extends State<CallLayer> {
     if (c == null || c.id == _shownIncoming || !mounted) return;
     if (AppScope.of(context).isBlocked(c.peerId)) return;
     _shownIncoming = c.id;
+    // トランシーバーで会話していた相手が電話に切り替えたら、そのまま電話に移る
+    if (AppScope.of(context).canSwitchToCall(c.peerId)) {
+      _switchToCall(c);
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => IncomingCallScreen(callerId: c.peerId, callId: c.id),
@@ -56,11 +61,27 @@ class _CallLayerState extends State<CallLayer> {
     );
   }
 
+  Future<void> _switchToCall(CallInfo c) async {
+    final state = AppScope.of(context);
+    final calls = _calls;
+    final nav = Navigator.of(context);
+    await state.endTalk(send: false);
+    nav.push(MaterialPageRoute<void>(builder: (_) => CallScreen(memberId: c.peerId, startCall: false)));
+    try {
+      await calls?.answer(c.id);
+    } catch (_) {
+      await calls?.hangUp();
+    }
+  }
+
   void _onCurrent() {
     // iPhoneの着信画面で「応答」したら、アプリの通話中画面を出す
     final c = _calls?.current.value;
     if (!CallKitBridge.supported || c == null || c.outgoing || !mounted) return;
-    AppScope.of(context).wakeUp();
+    final state = AppScope.of(context);
+    state.wakeUp();
+    // トランシーバーのマイクが入ったままにならないように
+    if (state.talking) state.endTalk(send: false);
     Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => CallScreen(memberId: c.peerId, startCall: false)));
   }

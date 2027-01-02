@@ -1,10 +1,15 @@
 import AVFoundation
+import CallKit
 import CryptoKit
 import Flutter
 import PushKit
 import PushToTalk
 import UIKit
 import flutter_callkit_incoming
+
+#if canImport(WebRTC)
+import WebRTC
+#endif
 
 #if canImport(AlarmKit)
 import ActivityKit
@@ -13,13 +18,19 @@ import SwiftUI
 #endif
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PKPushRegistryDelegate {
+@objc class AppDelegate: FlutterAppDelegate, PKPushRegistryDelegate, CallkitIncomingAppDelegate {
+  /// アプリの中身。画面が出る前（閉じている間の着信やトランシーバー）でも動けるように、起動したらすぐ用意する。
+  /// 画面と一緒に作ると、閉じている間に電話が来たとき、着信画面を出す部品がまだ無い。
+  lazy var engine = FlutterEngine(name: "wake")
   private var voipRegistry: PKPushRegistry?
 
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    engine.run()
+    GeneratedPluginRegistrant.register(with: engine)
+    setUpChannels()
     // 電話の着信（VoIP通知）を受け取る。アプリを閉じていても、ロック中でも着信画面が出る
     let registry = PKPushRegistry(queue: DispatchQueue.main)
     registry.delegate = self
@@ -63,14 +74,34 @@ import SwiftUI
     })
   }
 
-  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
-    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "WakeAlarmChannel") else { return }
-    let channel = FlutterMethodChannel(name: "group_wakeup/alarm", binaryMessenger: registrar.messenger())
+  // MARK: 着信画面の操作（CallkitIncomingAppDelegate）。中身はアプリ（lib/calls/callkit.dart）が受ける
+
+  func onAccept(_ call: flutter_callkit_incoming.Call, _ action: CXAnswerCallAction) { action.fulfill() }
+  func onDecline(_ call: flutter_callkit_incoming.Call, _ action: CXEndCallAction) { action.fulfill() }
+  func onEnd(_ call: flutter_callkit_incoming.Call, _ action: CXEndCallAction) { action.fulfill() }
+  func onTimeOut(_ call: flutter_callkit_incoming.Call) {}
+  func providerDidReset() {}
+
+  /// ロック中に電話に出たとき、iOS が音を使えるようにした合図を通話の部品に伝える（伝えないと声が出ないことがある）
+  func didActivateAudioSession(_ audioSession: AVAudioSession) {
+    #if canImport(WebRTC)
+    RTCAudioSession.sharedInstance().audioSessionDidActivate(audioSession)
+    #endif
+  }
+
+  func didDeactivateAudioSession(_ audioSession: AVAudioSession) {
+    #if canImport(WebRTC)
+    RTCAudioSession.sharedInstance().audioSessionDidDeactivate(audioSession)
+    #endif
+  }
+
+  private func setUpChannels() {
+    let messenger = engine.binaryMessenger
+    let channel = FlutterMethodChannel(name: "group_wakeup/alarm", binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in
       WakeAlarmBridge.handle(call, result: result)
     }
-    let ptt = FlutterMethodChannel(name: "group_wakeup/ptt", binaryMessenger: registrar.messenger())
+    let ptt = FlutterMethodChannel(name: "group_wakeup/ptt", binaryMessenger: messenger)
     if #available(iOS 16.0, *) {
       PttBridge.shared.channel = ptt
       ptt.setMethodCallHandler { call, result in PttBridge.shared.handle(call, result: result) }
@@ -93,6 +124,13 @@ final class PttBridge: NSObject, PTChannelManagerDelegate, PTChannelRestorationD
   /// Flutter の準備ができる前に届いた声
   private var pending: [[String: String]] = []
   private var audioActive = false
+  /// アプリ（Dart）が受け取れるようになったか
+  private var ready = false
+  /// iPhoneの「話す」ボタンが押されているか・それをアプリに伝えたか
+  private var transmitting = false
+  private var startSent = false
+  private var groupId: String { UserDefaults.standard.string(forKey: "pttGroupId") ?? "" }
+  private var groupName: String { UserDefaults.standard.string(forKey: "pttGroupName") ?? "WAKE" }
 
   func setUp() {
     Task { @MainActor in
@@ -108,7 +146,19 @@ final class PttBridge: NSObject, PTChannelManagerDelegate, PTChannelRestorationD
       join(groupId: args["groupId"] as? String ?? "", name: args["name"] as? String ?? "グループ")
       result(nil)
     case "pending":
-      if audioActive { flush() }
+      ready = true
+      deliver()
+      result(nil)
+    case "stopTransmitting":
+      if let m = manager, let id = activeUUID { m.stopTransmitting(channelUUID: id) }
+      result(nil)
+    case "replyTo":
+      // 「話す」を押すとだれに届くかを、iPhoneのトランシーバーの画面に出す
+      let name = args["name"] as? String
+      if let m = manager, let id = activeUUID {
+        let title = name.map { "\($0)さんに返事" } ?? groupName
+        m.setChannelDescriptor(PTChannelDescriptor(name: title, image: nil), channelUUID: id) { _ in }
+      }
       result(nil)
     case "finished":
       if let m = manager, let id = activeUUID {
@@ -130,6 +180,8 @@ final class PttBridge: NSObject, PTChannelManagerDelegate, PTChannelRestorationD
 
   private func join(groupId: String, name: String) {
     guard !groupId.isEmpty else { return }
+    UserDefaults.standard.set(groupId, forKey: "pttGroupId")
+    UserDefaults.standard.set(name, forKey: "pttGroupName")
     Task { @MainActor in
       if self.manager == nil {
         self.manager = try? await PTChannelManager.channelManager(delegate: self, restorationDelegate: self)
@@ -142,6 +194,18 @@ final class PttBridge: NSObject, PTChannelManagerDelegate, PTChannelRestorationD
       }
       self.activeUUID = id
       m.requestJoinChannel(channelUUID: id, descriptor: PTChannelDescriptor(name: name, image: nil))
+    }
+  }
+
+  /// 音を使えるようになったら、話し始める・届いた声を流す
+  private func deliver() {
+    guard ready, audioActive else { return }
+    if transmitting {
+      guard !startSent, let ch = channel else { return }
+      startSent = true
+      ch.invokeMethod("transmit", arguments: ["on": true, "groupId": groupId])
+    } else {
+      flush()
     }
   }
 
@@ -162,12 +226,31 @@ final class PttBridge: NSObject, PTChannelManagerDelegate, PTChannelRestorationD
     if activeUUID == channelUUID { activeUUID = nil }
   }
 
-  /// iPhoneのトランシーバー画面の「話す」ボタンは使わない（アプリの中のボタンで話す）
+  /// ロック画面などの「話す」ボタンが押された → 音を使えるようになってから録音を始める（deliver）
   func channelManager(_ channelManager: PTChannelManager, channelUUID: UUID, didBeginTransmittingFrom source: PTChannelTransmitRequestSource) {
-    channelManager.stopTransmitting(channelUUID: channelUUID)
+    DispatchQueue.main.async {
+      self.transmitting = true
+      self.deliver()
+    }
   }
 
-  func channelManager(_ channelManager: PTChannelManager, channelUUID: UUID, didEndTransmittingFrom source: PTChannelTransmitRequestSource) {}
+  func channelManager(_ channelManager: PTChannelManager, channelUUID: UUID, didEndTransmittingFrom source: PTChannelTransmitRequestSource) {
+    DispatchQueue.main.async {
+      self.transmitting = false
+      guard self.startSent else { return }
+      self.startSent = false
+      // 録音を送り終えるまで、アプリを止めないでもらう
+      var task = UIBackgroundTaskIdentifier.invalid
+      let end = {
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
+      }
+      task = UIApplication.shared.beginBackgroundTask(expirationHandler: end)
+      self.channel?.invokeMethod("transmit", arguments: ["on": false, "groupId": self.groupId])
+      DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: end)
+    }
+  }
 
   func channelManager(_ channelManager: PTChannelManager, receivedEphemeralPushToken pushToken: Foundation.Data) {
     let token = pushToken.map { String(format: "%02x", $0) }.joined()
@@ -187,7 +270,7 @@ final class PttBridge: NSObject, PTChannelManagerDelegate, PTChannelRestorationD
   func channelManager(_ channelManager: PTChannelManager, didActivate audioSession: AVAudioSession) {
     DispatchQueue.main.async {
       self.audioActive = true
-      self.flush()
+      self.deliver()
     }
   }
 
@@ -198,7 +281,7 @@ final class PttBridge: NSObject, PTChannelManagerDelegate, PTChannelRestorationD
   // MARK: PTChannelRestorationDelegate
 
   func channelDescriptor(restoredChannelUUID channelUUID: UUID) -> PTChannelDescriptor {
-    PTChannelDescriptor(name: "WAKE", image: nil)
+    PTChannelDescriptor(name: groupName, image: nil)
   }
 }
 
