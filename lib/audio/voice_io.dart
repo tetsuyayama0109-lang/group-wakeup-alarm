@@ -13,7 +13,8 @@ import '../platform/web_audio.dart';
 /// WAVならiPhone・Android・ブラウザのどれでも再生でき、目覚まし音にも使える。
 abstract class VoiceIO {
   /// 録音を始める。マイクが使えなければ false。
-  Future<bool> start();
+  /// [system] は、iPhoneのトランシーバーが音の準備をしているとき（アプリから音の設定を変えない）。
+  Future<bool> start({bool system = false});
 
   /// 録音を止めて、WAVのデータを返す。何も録れていなければ null。
   Future<Uint8List?> stop();
@@ -118,7 +119,7 @@ class DeviceVoiceIO implements VoiceIO {
   static const _maxBytes = voiceSampleRate * 2 * maxVoiceSeconds;
 
   @override
-  Future<bool> start() async {
+  Future<bool> start({bool system = false}) async {
     try {
       beginWebRecording();
       final rec = _recorder ??= AudioRecorder();
@@ -126,6 +127,7 @@ class DeviceVoiceIO implements VoiceIO {
         endWebRecording();
         return false;
       }
+      await rec.ios?.manageAudioSession(!system);
       _pcm.clear();
       final stream = await rec.startStream(
         const RecordConfig(
@@ -198,7 +200,7 @@ class FakeVoiceIO implements VoiceIO {
   Uint8List? lastPlayed;
 
   @override
-  Future<bool> start() async => recording = true;
+  Future<bool> start({bool system = false}) async => recording = true;
 
   @override
   Future<Uint8List?> stop() async {
@@ -247,6 +249,30 @@ Uint8List withTrailingSilence(Uint8List wav, Duration gap) {
         ..add(pcm)
         ..add(pad))
       .takeBytes(), sampleRate: rate);
+}
+
+/// 電話の着信音（やさしい木琴の音、3秒でひと回り）。
+Uint8List ringtoneWav() {
+  const rate = voiceSampleRate;
+  final out = Float64List(rate * 3);
+  // 鳴り始める時刻（秒）と高さ（Hz）
+  const notes = [
+    (0.0, 783.99), (0.18, 987.77), (0.36, 1174.66), (0.54, 1567.98), //
+    (0.90, 783.99), (1.08, 987.77), (1.26, 1174.66), (1.44, 1567.98),
+  ];
+  for (final (at, hz) in notes) {
+    final from = (at * rate).round();
+    for (var i = from; i < out.length; i++) {
+      final t = (i - from) / rate;
+      final fade = exp(-5 * t) * min(t / 0.004, 1.0);
+      out[i] += fade * (sin(2 * pi * hz * t) + 0.25 * sin(2 * pi * hz * 4 * t) * exp(-20 * t));
+    }
+  }
+  final samples = Int16List(out.length);
+  for (var i = 0; i < out.length; i++) {
+    samples[i] = (out[i] * 11000).round().clamp(-32768, 32767);
+  }
+  return wavFromPcm16(samples.buffer.asUint8List());
 }
 
 /// 声がないときに鳴らす電子音（ピピピッ・ピピピッ、約3秒）。

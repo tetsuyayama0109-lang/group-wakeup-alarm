@@ -666,7 +666,7 @@ class _ListenCard extends StatelessWidget {
           }),
           Text(
             'グループごとに決められます。オフにすると、アプリを開いていても音は出ません。届いた声は、ホームの「あなたに届いた声」からあとで聞けます。目覚ましの音は鳴ります'
-            '${state.walkie?.supported ?? false ? '。画面を消していても流れます。届いた声のメッセージは、起きる時刻の8時間前から起きる時刻までは、流さずお知らせだけにします' : ''}',
+            '${state.walkie?.supported ?? false ? '。画面を消していても流れ、ロック画面の「話す」ボタンで話し返せます。届いた声のメッセージは、起きる時刻の8時間前から起きる時刻までは、流さずお知らせだけにします' : ''}',
             style: const TextStyle(color: AppColors.muted, fontSize: 12, height: 1.5),
           ),
         ],

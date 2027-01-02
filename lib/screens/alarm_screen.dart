@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../audio/buzz.dart';
 import '../state/app_state.dart';
 import '../state/models.dart';
 import '../theme.dart';
@@ -25,6 +26,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
   /// 鳴らせる状態が切れないように、ときどき起こすタイマー。
   Timer? _keep;
   Member? _heard;
+  final _buzz = Buzz();
 
   @override
   void didChangeDependencies() {
@@ -34,6 +36,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
       _state.alarmRinging = true;
       _state.addListener(_onState);
       _ring();
+      _buzz.start();
       _keep = Timer.periodic(const Duration(seconds: 10), (_) => _state.voice.keepAlive());
     }
   }
@@ -65,6 +68,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
     _state.alarmRinging = false;
     _state.takeRingVoice();
     _state.removeListener(_onState);
+    _buzz.stop();
     _back?.cancel();
     _keep?.cancel();
     _state.voice.stopPlayback();

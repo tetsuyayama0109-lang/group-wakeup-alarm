@@ -101,7 +101,51 @@ class _LiveAppState extends State<LiveApp> {
     GoogleAuth.accountChanged.addListener(_onAccountChanged);
     AppleAuth.accountChanged.addListener(_onAccountChanged);
     if (CallKitBridge.supported) _callEvents = CallKitBridge.events.listen(_onCallEvent);
+    if (_walkie.supported) {
+      _walkieSubs
+        ..add(_walkie.talks.listen(_onWalkieTalk))
+        ..add(_walkie.transmits.listen(_onWalkieTransmit));
+    }
     _restore();
+  }
+
+  final _walkieSubs = <StreamSubscription<Object?>>[];
+
+  /// 通知から開くグループ（Web版）。最初の1回だけ使う。
+  String? _openFirst = kIsWeb ? Uri.base.queryParameters['g'] : null;
+
+  /// グループを開いていない間（アプリを閉じていたときなど）に届いた声。グループを開いてから流す。
+  Future<void> _onWalkieTalk(({String groupId, String talkId}) t) async {
+    if (_state != null) return; // 開いているグループが受ける
+    // 一覧を見ている最中は、勝手に画面を切り替えない
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed || !await _openFor(t.groupId)) {
+      await _walkie.finished();
+      return;
+    }
+    await _state?.playNativeTalk(t);
+  }
+
+  /// グループを開いていない間に、iPhoneの「話す」ボタンが押された。
+  Future<void> _onWalkieTransmit(({bool on, String groupId}) t) async {
+    if (_state != null || !t.on) return;
+    if (!await _openFor(t.groupId)) {
+      await _walkie.stopTransmitting();
+      return;
+    }
+    if (_walkie.transmitting) await _state?.onTransmit(true);
+  }
+
+  Future<bool> _openFor(String groupId) async {
+    final uid = _uid;
+    if (uid == null || groupId.isEmpty) return false;
+    try {
+      final b = await FirestoreBackend.open(uid, groupId);
+      if (!mounted) return false;
+      if (_state == null) _enter(b);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// 別のGoogleアカウントに入った：今の画面を閉じて、そのアカウントのグループから始め直す。
@@ -139,6 +183,12 @@ class _LiveAppState extends State<LiveApp> {
         final call = await CallKitBridge.accepted().catchError((Object _) => null);
         if (call != null) await _pickUp(call);
       }
+      // 閉じている間に届いていた声を受け取る（ログインが済んでから）
+      if (_state == null) await _walkie.flushPending();
+      // 通知を押して開いたときは、そのグループをすぐ開く（電話の着信画面もすぐ出る）
+      final first = _openFirst;
+      _openFirst = null;
+      if (first != null && _state == null) await _openFor(first);
     } catch (e) {
       setState(() => _error = e);
     }
@@ -267,6 +317,9 @@ class _LiveAppState extends State<LiveApp> {
     AppleAuth.accountChanged.removeListener(_onAccountChanged);
     _network?.cancel();
     _callEvents?.cancel();
+    for (final s in _walkieSubs) {
+      s.cancel();
+    }
     _takeOpen()();
     super.dispose();
   }

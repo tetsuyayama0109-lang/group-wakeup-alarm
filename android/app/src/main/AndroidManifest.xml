@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- アラームのとき、ふるわせる -->
+    <uses-permission android:name="android.permission.VIBRATE"/>
     <!-- アラーム：決まった時刻に鳴らす・画面をつける・鳴らし続ける・再起動後に入れ直す -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>

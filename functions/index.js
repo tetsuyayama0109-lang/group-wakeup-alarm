@@ -40,7 +40,7 @@ exports.notifyVoice = onDocumentCreated(
       db.doc(`groups/${groupId}/members/${v.from}`).get(),
     ]);
     const name = fromMember.get('name') || 'メンバー';
-    await webPush(db, v.from, [v.to], { title: `${name}さんから声が届きました`, body: 'アプリを開くと聞けます', tag: `voice-${groupId}` });
+    await webPush(db, v.from, [v.to], { title: `${name}さんから声が届きました`, body: 'アプリを開くと聞けます', tag: `voice-${groupId}` }, groupId);
     const token = toUser.get('fcmToken');
     if (!token || hasBlocked(toUser, v.from)) return;
     await sendSafely(db, v.to, {
@@ -106,7 +106,7 @@ exports.notifyMessage = onDocumentCreated(
     const groupName = group.get('name') || 'グループ';
     const body = m.kind === 'voice' ? '声のメッセージ' : String(m.text || '').slice(0, 100);
     const others = (group.get('memberIds') || []).filter((uid) => uid !== m.from);
-    await webPush(db, m.from, others, { title: `${name}（${groupName}）`, body, tag: `chat-${groupId}` });
+    await webPush(db, m.from, others, { title: `${name}（${groupName}）`, body, tag: `chat-${groupId}` }, groupId);
     await Promise.all(others.map(async (uid) => {
       const user = await db.doc(`users/${uid}`).get();
       const token = user.get('fcmToken');
@@ -284,7 +284,7 @@ if (APPLE_READY) exports.notifyTalk = onDocumentCreated(
     await Promise.all(others.map(async (uid) => {
       const user = await db.doc(`users/${uid}`).get();
       const token = user.get('pttToken');
-      if (!token || user.get('pttGroupId') !== groupId || hasBlocked(user, t.from)) return;
+      if (!token || user.get('pttGroupId') !== groupId || hasBlocked(user, t.from) || mutesTalks(user, groupId)) return;
       const status = await sendApns(token, `${BUNDLE_ID}.voip-ptt`, 'pushtotalk', { activeSpeaker: name, groupId, talkId });
       if (status === 410 || status === 400) await db.doc(`users/${uid}`).update({ pttToken: null });
     }));
@@ -305,7 +305,7 @@ if (APPLE_READY) exports.notifyDirectTalk = onDocumentCreated(
     ]);
     const name = fromMember.get('name') || 'メンバー';
     const token = user.get('pttToken');
-    if (!token || user.get('pttGroupId') !== groupId || hasBlocked(user, t.from)) return;
+    if (!token || user.get('pttGroupId') !== groupId || hasBlocked(user, t.from) || mutesTalks(user, groupId)) return;
     // アプリ側は "d:" で始まるものを個人あてとして読み込む
     const status = await sendApns(token, `${BUNDLE_ID}.voip-ptt`, 'pushtotalk', {
       activeSpeaker: `${name}（あなたにだけ）`,
@@ -333,7 +333,7 @@ exports.notifyWebTalk = onDocumentCreated(
     ]);
     const name = fromMember.get('name') || 'メンバー';
     const others = (group.get('memberIds') || []).filter((uid) => uid !== t.from);
-    await webPush(db, t.from, others, { title: `${name}さんがトランシーバーで話しました`, body: 'アプリを開くと聞けます', tag: `talk-${groupId}` });
+    await webPush(db, t.from, others, { title: `${name}さんがトランシーバーで話しました`, body: 'アプリを開くと聞けます', tag: `talk-${groupId}` }, groupId);
   },
 );
 
@@ -347,7 +347,7 @@ exports.notifyWebDirect = onDocumentCreated(
     const { groupId } = event.params;
     const fromMember = await db.doc(`groups/${groupId}/members/${t.from}`).get();
     const name = fromMember.get('name') || 'メンバー';
-    await webPush(db, t.from, [t.to], { title: `${name}さんから、あなたにだけ声が届きました`, body: 'アプリを開くと聞けます', tag: `direct-${groupId}` });
+    await webPush(db, t.from, [t.to], { title: `${name}さんから、あなたにだけ声が届きました`, body: 'アプリを開くと聞けます', tag: `direct-${groupId}` }, groupId);
   },
 );
 
@@ -361,7 +361,7 @@ exports.notifyWebCall = onDocumentCreated(
     const { groupId } = event.params;
     const fromMember = await db.doc(`groups/${groupId}/members/${c.from}`).get();
     const name = fromMember.get('name') || 'メンバー';
-    await webPush(db, c.from, [c.to], { title: `${name}さんから電話です`, body: '通知を押してアプリを開くと出られます', tag: `call-${groupId}` });
+    await webPush(db, c.from, [c.to], { title: `${name}さんから電話です`, body: '通知を押してアプリを開くと出られます', tag: `call-${groupId}` }, groupId);
   },
 );
 
@@ -370,8 +370,13 @@ function hasBlocked(user, from) {
   return (user.get('blocked') || []).includes(from);
 }
 
+// トランシーバーの声を受け取らない設定にしているか
+function mutesTalks(user, groupId) {
+  return (user.get('muteTalks') || []).includes(groupId);
+}
+
 // users/{uid}.webTokens（Web版の通知の届け先）に、from からの通知を送る。届かなくなった届け先は消す
-async function webPush(db, from, uids, { title, body, tag }) {
+async function webPush(db, from, uids, { title, body, tag }, groupId = '') {
   await Promise.all(uids.map(async (uid) => {
     const user = await db.doc(`users/${uid}`).get();
     if (hasBlocked(user, from)) return;
@@ -381,7 +386,7 @@ async function webPush(db, from, uids, { title, body, tag }) {
       tokens,
       webpush: {
         notification: { title, body, tag, icon: '/icons/Icon-192.png', renotify: true },
-        fcmOptions: { link: '/' },
+        fcmOptions: { link: groupId ? `/?g=${groupId}` : '/' }, // 押したら、そのグループを開く
         headers: { Urgency: 'high' },
       },
     });
